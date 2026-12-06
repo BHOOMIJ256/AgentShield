@@ -62,6 +62,20 @@ graph.add_conditional_edges("shield", route_after_shield,
 
 The node does not import `langgraph`. It reads tool calls from the last message in `state["messages"]` and writes `shield_status` (`ok` / `needs_approval` / `blocked` / `terminated`) and `shield_reasons`. It is synchronous and cannot pause for a human: route `needs_approval` to your own approval node.
 
+### Profiles (presets)
+
+`src/agentshield/policies/profiles.py` — a `Profile` is the business lists packaged as data. Presets: `RECRUITING`, `ECOMMERCE`, `FINANCE`, `HEALTHCARE`. A user imports one and decides what to do with it:
+
+```python
+from agentshield.policies import RECRUITING, Profile
+
+policies = RECRUITING.policies(my_llm, internal_destinations={"ourco.com"})   # both policies
+mine = RECRUITING.extend(watch_terms={"referral bonus"}, forbidden_tools={"wire_money"})
+legal = Profile(name="legal", agent_purpose="contract review", watch_terms=frozenset({"nda"}))
+```
+
+`extend()` returns a copy with extra items added (original untouched). `tool_guard()` / `egress()` build one policy only. Destinations and tool names are company-specific, so presets leave `forbidden_tools` empty and take `internal_destinations` at build time. Tests: `tests/test_profiles.py`.
+
 ## 3. Code walkthrough
 
 ### `src/agentshield/policies/llm.py`
