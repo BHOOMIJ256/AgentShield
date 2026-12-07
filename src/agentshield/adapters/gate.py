@@ -57,9 +57,9 @@ class ToolGate:
     async def before_call(self, name: str, arguments: Mapping[str, Any]) -> Outcome:
         event, decision = self._check(EventKind.TOOL_CALL, name, dict(arguments))
         if self.terminated:
-            return Outcome(False, f"AgentShield ended this session: {self.terminated}")
+            return self._refuse(event, f"AgentShield ended this session: {self.terminated}")
         if name in self.hidden:
-            return Outcome(False, f"AgentShield: tool {name!r} is not available")
+            return self._refuse(event, f"AgentShield: tool {name!r} is not available")
         return await self._apply(event, decision, "call")
 
     async def after_call(self, name: str, content: Any, is_error: bool) -> Outcome:
@@ -85,6 +85,15 @@ class ToolGate:
         if action is Action.TERMINATE:
             self.terminated = "; ".join(decision.reasons) or "a policy ended the session"
         return Outcome(False, _refusal(f"blocked this {what}", decision))
+
+    def _refuse(self, event: Event, message: str) -> Outcome:
+        """Refused by the gate itself, not by a policy vote: the log must still say so,
+        or it would show the call as allowed."""
+        if self.shield.audit is not None:
+            self.shield.audit.append(
+                {"refused": {"event_id": event.event_id, "session_id": event.session_id, "reason": message}}
+            )
+        return Outcome(False, message)
 
     def _record_approval(self, event: Event, approved: bool) -> None:
         """The human's answer is evidence too: it goes into the same tamper-evident log."""

@@ -1,6 +1,6 @@
 # 3. Status
 
-**Last updated:** 2026-11-15 · **Phase:** first real policies built on branches; nothing merged into `main` yet
+**Last updated:** 2026-12-06 · **Phase:** demo agent built on stand-ins; nothing merged into `main` yet
 
 > Update this file in the same PR that changes a task's state. Status values: `Done`, `Built — not merged`, `In review`, `In progress`, `Blocked`, `Not started`.
 
@@ -8,11 +8,11 @@
 
 | Track | Owner | Done / built | Gaps found in review | Next up |
 |---|---|---|---|---|
-| Shared core + Problems 1, 6 | Bhoomi | Types, kernel, audit log, contract v0.1, MCP proxy + approvals | PR #1 still open — `main` has no code | Merge PR #1; demo agent (B5) |
+| Shared core + Problems 1, 6 | Bhoomi | Types, kernel, audit log, contract v0.1, MCP proxy + approvals, demo agent (B5, on stand-ins) | PR #1 still open — `main` has no code | Merge PR #1; swap real V1–V3, S2 into the demo |
 | Problems 2, 5 | Vibhas | Source tagging (V1), trifecta rule (V2), MCP description tagging (V3) | Internal email is wrongly stopped; no tests; files outside the agreed folders | Fix V2 by destination; tests; PR |
 | Problems 3, 4 | Sahil | AI-model review policies (S5), LangGraph node (S6) — outside the original plan | The hard rules (S1, S2) aren't built, so `DROP TABLE` is not truly blocked; LangGraph node skips tool results | PR; then SQL check (S2) |
 
-**Tests:** 44 passing on `foundation`; 59 passing on Vibhas's branch, which contains everyone's work.
+**Tests:** 44 passing on `foundation`; 48 on `bhoomi/demo-agent`; 59 on Vibhas's branch, which contains Sahil's work too.
 
 ## Where the code is
 
@@ -43,7 +43,7 @@ Because Vibhas's branch was made from Sahil's, merging Vibhas's work also merges
 | B2 | MCP proxy (D14): `ToolGate`, out-of-band approvals (D20), hidden poisoned tools (D21), `agentshield-mcp-proxy`, `agentshield-approve` | Done — merged into `foundation` | PR #2 · `7cd66e9` |
 | B3 | Problem 1: jailbreak classifier as an advisory policy | Not started — needs an adapter that emits `USER_INPUT` (B6) | |
 | B4 | Checkpoint export + replay CLI | Not started — must reuse recorded decisions for AI-model policies (see S5) | |
-| B5 | Demo agent | Not started | |
+| B5 | Demo agent: `python demo/run.py` runs M1 through the real proxy process and checks it from the audit log | Built — runs on **stand-ins** for V1, V2, V3, S2 (`demo/standins.py`); swap each as it merges | `bhoomi/demo-agent` · `demo/` |
 | B6 | One LangGraph adapter built on `ToolGate` (calls **and** results), replacing S6 | Not started — agree with Sahil | |
 
 ### Vibhas — Problems 2 + 5 · [track](tracks/vibhas-provenance-session.md)
@@ -87,6 +87,7 @@ What was checked: every teammate commit read; full test suite run on the combine
 | F6 | Replay can't re-ask an AI model and expect the same answer. Replay must reuse the recorded decision for those policies — needs a decision entry. | Sahil + Bhoomi |
 | F7 | AI-model policies were added without a decision entry or a status update; Sahil's notes are in `sahil_knowledge.md` at the repo root instead of his track doc. | Sahil |
 | F8 | Vibhas's branch contains Sahil's unmerged commit. Rebase onto `main` once Sahil's work is merged. | Vibhas |
+| F9 | *Fixed 2026-12-06.* Calls the gate refused itself (hidden tool, terminated session) were logged as allowed. The gate now appends a `refused` entry. Found by the demo. | Bhoomi |
 
 ## Milestone M1 — flagship demo
 
@@ -97,7 +98,7 @@ A real agent reads a malicious resume, reads salaries, and tries to email an out
 | The external email pauses for human approval | V1, V2, B2 | ✅ Works with Vibhas's real code (not merged) |
 | An internal email goes through | V2 | ❌ Real code stops it too (F2) |
 | `DROP TABLE` is blocked | S1, S2, B2 | ❌ Only with test stand-ins (F3) |
-| The agent runs end to end through the hook | B2, B5 | 🟡 Proxy works; demo agent not started |
+| The agent runs end to end through the hook | B2, B5 | ✅ `demo/run.py` (on stand-ins) |
 | `verify()` passes on the audit log | B0b | ✅ Done |
 
 From M1 on, measure latency (p50/p99) and false-positive rate against AgentDojo plus our own attack cases.
@@ -123,7 +124,7 @@ Order matters: each step needs the one before it.
 | B-1 | Vibhas + Sahil | Agree one shared internal-destinations config (O11) — one module both policies import. | Decision entry; module merged |
 | B-2 | Vibhas | Fix V2: "external" means the recipient/URL is outside the internal list, not just the tool name (F2). | Internal email passes, external pauses — with tests |
 | B-3 | Sahil | S2: SQL check with `sqlglot`; unparseable, multi-statement or unknown statements → `BLOCK` (D7). Then S1 manifest. | `DROP TABLE` blocked by a deterministic policy |
-| B-4 | Bhoomi | B5: demo agent through the MCP proxy using the real V1, V2, S1, S2. | All five M1 rows ✅ |
+| B-4 | Bhoomi | B5 is built on stand-ins. As each of V1, V2, V3, S2 merges, swap it into `demo/shield_setup.py` (steps in `demo/README.md`). | `COMPONENTS` all real; all five M1 rows ✅ |
 | B-5 | Vibhas | V4: tag outbound calls whose arguments contain text from untrusted or confidential results. | Outbound email carries the salary table's label |
 | B-6 | Sahil | S4: deterministic egress check reading V4's labels; run S5 once against a real model and record results. | Salary text to an outside address stopped without the model |
 | B-7 | Bhoomi | B6: one LangGraph adapter on `ToolGate` (calls and results), then B3 on top of it. | Trifecta fires on LangGraph too |
@@ -146,6 +147,7 @@ Newest first. One line per merged PR or significant commit.
 
 | Date | What | Who | Ref |
 |---|---|---|---|
+| 2026-12-06 | Demo agent (B5) on stand-ins; gate refusals recorded in the audit log (F9) | Bhoomi | `bhoomi/demo-agent` |
 | 2026-11-15 | Review of all branches; status, findings and next steps | Bhoomi | `foundation` |
 | 2026-11-15 | Source tagging, trifecta rule, MCP description tagging (V1–V3) — not merged | Vibhas | `30f678f` |
 | 2026-11-08 | AI-model review policies, LangGraph node (S5, S6) — not merged | Sahil | `def01e8` |
