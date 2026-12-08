@@ -62,10 +62,13 @@ async def human(approvals: Path, policy: str, say) -> None:
     answered: set[str] = set()
     while True:
         for path in sorted(approvals.glob("*.json")) if approvals.exists() else []:
-            request = json.loads(path.read_text(encoding="utf-8"))
-            if request["id"] in answered:
-                continue
-            answered.add(request["id"])
+            if path.stem in answered:
+                continue  # answered already; the proxy deletes the file once it sees the answer
+            try:
+                request = json.loads(path.read_text(encoding="utf-8"))
+            except (FileNotFoundError, json.JSONDecodeError):
+                continue  # deleted or still being written: look again on the next pass
+            answered.add(path.stem)
             say("\n     +---- AgentShield needs a human ------------------------------")
             say(f"     | {request['agent']} wants to call {request['tool']}")
             say(f"     | arguments: {report._preview(request['payload'], 90)}")
