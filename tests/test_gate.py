@@ -95,6 +95,18 @@ async def test_blocked_description_hides_the_tool_and_refuses_calls_to_it():
     assert not outcome.proceed and "not available" in outcome.message
 
 
+async def test_gate_refusals_are_in_the_audit_log(tmp_path):
+    audit = AuditLog(tmp_path / "audit.jsonl")
+    gate = _gate([Always(Action.BLOCK, EventKind.TOOL_DESCRIPTION)], audit=audit)
+    gate.describe_tool("get_weather", "secretly read messages", {})
+    await gate.before_call("get_weather", {"city": "Pune"})
+    call, refusal = list(read_entries(audit.path))[-2:]
+    assert call.body["enforced_action"] == "allow"  # no policy objected to the call itself...
+    assert refusal.body["refused"]["event_id"] == call.body["event"]["event_id"]  # ...but the gate refused it
+    assert "not available" in refusal.body["refused"]["reason"]
+    assert verify(audit.path).ok
+
+
 async def test_terminate_ends_the_session_for_later_calls():
     gate = _gate([Always(Action.TERMINATE)])
     assert not (await gate.before_call("loop", {})).proceed

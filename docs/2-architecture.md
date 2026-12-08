@@ -160,6 +160,8 @@ How the gate applies a decision:
 
 Approval requests show the human the **real trace** — every earlier event in the session with its labels — not the agent's own summary (component #13). The answer is appended to the audit log as `{"approval": {"event_id", "approved", "approver"}}`.
 
+When the gate itself refuses a call — to a hidden tool, or after `TERMINATE` — no policy voted on that call, so the gate appends `{"refused": {"event_id", "session_id", "reason"}}`. Without it, the log would show a refused call as allowed.
+
 ### Running the proxy
 
 Register it with the agent in place of the real server:
@@ -201,7 +203,7 @@ src/agentshield/
     gate.py           ToolGate: events in, decisions applied Bhoomi
     approval.py       human approval, agentshield-approve   Bhoomi
     mcp_proxy.py      agentshield-mcp-proxy                 Bhoomi
-demo/                 flagship demo agent                   Bhoomi   (planned)
+demo/                 flagship demo, M1 (demo/run.py)       Bhoomi
 tests/                one test file per module
   fixtures/           hr_server.py (test MCP server), toy_shield.py (toy policies — tests only)
 ```

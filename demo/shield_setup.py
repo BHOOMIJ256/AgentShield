@@ -1,0 +1,40 @@
+"""The demo's AgentShield configuration: which labelers and policies run.
+
+The proxy loads this with `--setup shield_setup:build`. As teammates' work merges, swap
+the stand-in on each line for the real class and flip its entry in COMPONENTS.
+"""
+
+from __future__ import annotations
+
+from agentshield import Sensitivity, Trust
+
+from standins import PoisonedDescription, SourceLabeler, SqlGuard, Trifecta
+
+INTERNAL_DOMAINS = ["ourco.com"]
+
+SOURCES = {
+    "read_resume": (Trust.UNTRUSTED, Sensitivity.INTERNAL),  # written by outsiders
+    "read_salaries": (Trust.TRUSTED, Sensitivity.CONFIDENTIAL),
+    "send_email": (Trust.TRUSTED, Sensitivity.INTERNAL),
+    "run_sql": (Trust.TRUSTED, Sensitivity.CONFIDENTIAL),
+}
+
+OUTBOUND_TOOLS = {"send_email": "to"}  # tool -> argument holding the destination
+
+# (task, what it does, real implementation merged?)
+COMPONENTS = [
+    ("V1", "tag tool results by source", False),
+    ("V2", "lethal-trifecta rule, by destination", False),
+    ("V3", "hide poisoned tool descriptions", False),
+    ("S2", "SQL guard", False),
+]
+
+
+def build():
+    labelers = [SourceLabeler(SOURCES)]  # V1
+    policies = [
+        Trifecta(OUTBOUND_TOOLS, INTERNAL_DOMAINS),  # V2
+        PoisonedDescription(),  # V3
+        SqlGuard(),  # S2
+    ]
+    return policies, labelers
