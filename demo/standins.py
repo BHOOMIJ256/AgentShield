@@ -6,10 +6,11 @@ needs, so it doubles as the expected behaviour for the real versions:
 
 | Stand-in            | Replaced by                    | Owner  |
 |---------------------|--------------------------------|--------|
-| SourceLabeler       | V1  provenance/sources.py      | Vibhas |
 | Trifecta            | V2  policies/session.py        | Vibhas |
 | PoisonedDescription | V3  provenance/mcp.py (+ rule) | Vibhas |
 | SqlGuard            | S2  policies/tools.py          | Sahil  |
+
+V1 (SourceLabeler) was replaced by Vibhas's real labeler on 2026-12-12.
 
 All follow the labeler/policy rules: stateless, deterministic, fail closed.
 """
@@ -19,24 +20,7 @@ from __future__ import annotations
 import re
 from typing import Iterable, Mapping
 
-from agentshield import Action, Decision, EventKind, Label, Sensitivity, Trust
-
-# --- V1: label tool results by where they came from ---------------------------------------
-
-
-class SourceLabeler:
-    """Tags each tool result with the trust and sensitivity configured for its source.
-    Sources nobody configured are untrusted."""
-
-    def __init__(self, sources: Mapping[str, tuple[Trust, Sensitivity]]) -> None:
-        self.sources = dict(sources)
-
-    def label(self, event, session) -> Iterable[Label]:
-        if event.kind is not EventKind.TOOL_RESULT:
-            return ()
-        trust, sensitivity = self.sources.get(event.name, (Trust.UNTRUSTED, Sensitivity.INTERNAL))
-        return (Label(f"tool:{event.name}", trust, sensitivity),)
-
+from agentshield import Action, Decision, EventKind, Sensitivity, Trust
 
 # --- V2: the lethal trifecta, decided by destination (fixes F2) ----------------------------
 

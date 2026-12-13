@@ -7,8 +7,9 @@ the stand-in on each line for the real class and flip its entry in COMPONENTS.
 from __future__ import annotations
 
 from agentshield import Sensitivity, Trust
+from agentshield.vibhas.sources import SourceLabeler  # V1, real (moves to provenance/sources.py per F5)
 
-from standins import PoisonedDescription, SourceLabeler, SqlGuard, Trifecta
+from standins import PoisonedDescription, SqlGuard, Trifecta
 
 INTERNAL_DOMAINS = ["ourco.com"]
 
@@ -23,7 +24,7 @@ OUTBOUND_TOOLS = {"send_email": "to"}  # tool -> argument holding the destinatio
 
 # (task, what it does, real implementation merged?)
 COMPONENTS = [
-    ("V1", "tag tool results by source", False),
+    ("V1", "tag tool results by source", True),
     ("V2", "lethal-trifecta rule, by destination", False),
     ("V3", "hide poisoned tool descriptions", False),
     ("S2", "SQL guard", False),
@@ -31,7 +32,7 @@ COMPONENTS = [
 
 
 def build():
-    labelers = [SourceLabeler(SOURCES)]  # V1
+    labelers = [SourceLabeler(SOURCES)]  # V1 — Vibhas's real labeler
     policies = [
         Trifecta(OUTBOUND_TOOLS, INTERNAL_DOMAINS),  # V2
         PoisonedDescription(),  # V3

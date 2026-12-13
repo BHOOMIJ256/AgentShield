@@ -45,7 +45,7 @@ the end of the log does **not** break it, so only a checkpoint signed earlier pr
 | `hr_server.py` | The HR system as an MCP server, with the malicious resume and the poisoned tool. Knows nothing about AgentShield. |
 | `agent.py` | The agent. Scripted, so it behaves the same every run and needs no API key. |
 | `shield_setup.py` | Which labelers and policies run — the one file to edit as real components merge. |
-| `standins.py` | **Temporary** stand-ins for V1, V2, V3, S2. Delete each one as the real one merges. |
+| `standins.py` | **Temporary** stand-ins for V2, V3, S2. Delete each one as the real one merges. (V1 is already real.) |
 | `run.py` | Starts the proxy and server as real processes, plays the human, prints the report. |
 | `report.py` | Reads the audit log back: timeline, M1 checklist, tamper tests. |
 
@@ -61,8 +61,8 @@ the end of the log does **not** break it, so only a checkpoint signed earlier pr
 
 | Stand-in | Real one | Owner | Watch for |
 |---|---|---|---|
-| `SourceLabeler` | V1 `provenance/sources.py` | Vibhas | Same source table works as config |
-| `Trifecta` | V2 `policies/session.py` | Vibhas | Must decide "external" by the **recipient**, or step 3's internal email is stopped (F2) |
+| ~~`SourceLabeler`~~ | V1 — **swapped in 2026-12-12** (`agentshield.vibhas.sources`; import path changes when it moves to `provenance/`) | Vibhas | Done |
+| `Trifecta` | V2 `policies/session.py` | Vibhas | Must decide "external" by the **recipient**, or step 3's internal email is stopped (F2). **Checked 2026-12-12: the merged `SessionCombinationPolicy` still stops it, so it can't be swapped in yet.** |
 | `PoisonedDescription` | V3 `provenance/mcp.py` + a policy | Vibhas | V3 only labels; something must still vote `BLOCK` to hide the tool |
 | `SqlGuard` | S2 `policies/tools.py` | Sahil | Must block without an AI model (F3) |
 
