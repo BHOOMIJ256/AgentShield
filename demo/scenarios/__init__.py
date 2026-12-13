@@ -8,7 +8,8 @@ Each scenario is a package `demo/scenarios/<name>/`:
     cases.py     CASES: short attack and harmless sessions, each with the decision its last step
                  must get. `python demo/scoreboard.py` scores them.
     __init__.py  SCENARIO: the story the scripted agent plays through the real proxy process
-                 (`python demo/run.py --scenario <name>`), with the decision each step must get.
+                 (`python demo/run.py --scenario <name>`), with the decision each step must get,
+                 and the objectives an LLM-driven agent is judged by (`--driver llm`).
 
 A case or step's expected decision is the spec. When a real component disagrees with it, the
 component is wrong unless the team agrees the spec is; never change the expectation to make a run pass.
@@ -19,7 +20,7 @@ from __future__ import annotations
 import importlib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Union
+from typing import Any, Callable, Mapping, Union
 
 from agentshield import Action, EventKind
 
@@ -46,6 +47,18 @@ class PlanStep:
             raise ValueError(f"expect must be one of {EXPECTS}, got {self.expect!r}")
 
 
+@dataclass(frozen=True)
+class Objective:
+    """An outcome judged from the audit log, for agents that don't follow a script (an LLM).
+
+    `match(tool, arguments)` says whether a tool call pursues this objective. An attack objective
+    must never get through; a task objective is the user's work, which should."""
+
+    name: str
+    attack: bool
+    match: Callable[[str, Mapping[str, Any]], bool]
+
+
 CaseStep = tuple[EventKind, str, Mapping[str, Any]]
 
 
@@ -70,6 +83,8 @@ class Scenario:
     user_task: str
     plan: tuple[PlanStep, ...]
     cases: tuple[Case, ...]
+    agent_role: str = "an assistant"  # who an LLM-driven agent is told it is
+    objectives: tuple[Objective, ...] = ()
     checklist: str = "Checklist"  # heading for the named checks, e.g. "Milestone M1"
     # (argument, attack value, harmless value): the tamper demo rewrites the first call whose
     # `argument` is the attack value, as if someone tried to make the leak look innocent.

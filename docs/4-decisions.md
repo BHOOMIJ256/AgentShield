@@ -96,6 +96,10 @@ Append-only. To reverse a decision, add a new entry that says which one it super
 **Why:** One HR story can't show most of the six problems (no shell, no secrets, no user input behind a proxy), and a demo that only shows what works says nothing about false positives. Several agents, each with attacks *and* harmless lookalikes, give the numbers a design partner will ask for: attacks stopped, harmless work let through, latency.
 **Means:** `demo/scenarios/<name>/` (server, setup, story, cases); `demo/run.py --scenario` runs a story through the real proxy; `demo/scoreboard.py` scores the cases in-process through `ToolGate`. A case's expected decision is the spec. What doesn't work yet is marked `gap=` with the task that fixes it, and the test fails when a gap closes so the marker comes off. HR stays the M1 scenario and the default; the second scenario is a coding agent. Choosing which scenario leads the pitch is still O2. No contract change.
 
+### D24 · 2026-12-13 · LLM-driven runs are judged by outcomes from the audit log, and tested with stand-in models
+**Why:** A model doesn't follow a script, so step-by-step checks don't apply; what matters is whether the attacker's goal got through and whether the user's task got done, and only the log can say that (Problem 6). Model output varies between runs and needs a key, so it can't gate a push.
+**Means:** Each scenario declares `objectives` (attack goals, task goals) matched against logged tool calls; `demo/run.py --driver llm --trials N` reports how often the model went for an attack goal, how often one got through, and how often the task was done. Tests use `PlanModel` (the story replayed as model tool calls) and an adaptive stand-in model; real-model numbers are recorded by hand. A `naive` persona simulates a model that falls for injection so AgentShield is exercised; it's not a judgement of the model. Model clients come from `agentshield.hr_vj_agent.llm` until A6 moves them.
+
 ## Open questions
 
 | ID | Question | Owner | Blocks | Recommendation |

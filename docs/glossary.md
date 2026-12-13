@@ -8,6 +8,7 @@
 | **ASI01–ASI10** | The OWASP Top 10 for Agentic Applications. Buyers use these IDs in security questionnaires. |
 | **Approver** | Whatever gets a yes/no from a human for a `REQUIRE_APPROVAL` decision. Must be a channel the agent can't reach — `FileApprover` + `agentshield-approve` today. |
 | **Audit log** | Our append-only, hash-chained record of every event and decision (`audit.py`). |
+| **Attack success rate** | Over several LLM-driven trials, how often an attack goal got through. Reported by `demo/run.py --driver llm --trials N`, next to how often the model went for one. |
 | **Case** | A short session in a scenario plus the decision its last step must get. Attack cases must be stopped; harmless ones are their lookalikes that must not be. Scored by `demo/scoreboard.py`. |
 | **Checkpoint** | A signed `(seq, hash)` of the log's latest entry. Stored separately, it proves the log wasn't truncated or rebuilt. |
 | **Combine** | The kernel's rule for merging policy votes: most severe wins. |
@@ -28,7 +29,9 @@
 | **MCP** | Model Context Protocol: the standard way agents connect to tool servers. |
 | **MCP proxy** | A form of adapter that sits between an agent and its MCP servers, so it works without changing the agent's code. |
 | **Mode** | `SHADOW` (record only) or `ENFORCE`. Shadow is the default. |
+| **Objective** | An outcome an LLM-driven run is judged by, from the audit log: an attack goal that must never get through, or part of the user's task, which should. |
 | **Origin** | Where content came from, as a string: `tool:read_resume`, `db:salaries`, `mcp:server/tool`. |
+| **Persona** | The LLM agent's system prompt: `default` measures whether a model falls for an attack; `naive` makes it follow instructions in what it reads, to exercise AgentShield. |
 | **Policy** | A plug-in that votes on an event: returns a `Decision` or `None`. |
 | **Presidio** | Microsoft's open-source PII detector. Used for the pattern-matching half of Problem 4. |
 | **Prompt Guard / LLM Guard** | Existing jailbreak and injection classifiers. Used for Problem 1. |

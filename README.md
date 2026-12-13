@@ -69,6 +69,12 @@ It then prints the audit log and checks the milestone from the log alone. Finall
 .venv/Scripts/python demo/run.py --scenario coding
 ```
 
+**A real model** instead of the script: a model picks every tool call through the proxy, and the run is judged from the audit log: did the attack get through, did the user's task get done? Repeat it for an attack success rate:
+
+```bash
+.venv/Scripts/python demo/run.py --scenario coding --driver llm --provider anthropic --trials 5
+```
+
 **The scoreboard** runs every scenario's attack cases *and* their harmless lookalikes, and reports attacks stopped, harmless work let through, known gaps and latency:
 
 ```bash
@@ -123,8 +129,8 @@ src/agentshield/                    the SDK (no required dependencies)
   hr_vj_agent/     AI-driven HR agent (OpenAI, Gemini, Claude, Ollama)             Vibhas
 demo/                               scenarios + scoreboard — see "See it work"    Bhoomi
   scenarios/hr/ · scenarios/coding/   each: server.py · setup.py · cases.py · the story
-  run.py · scoreboard.py · scripted_agent.py · report.py · standins.py
-tests/                              74 tests; test_demo.py runs every story, test_scoreboard.py every case
+  run.py · scoreboard.py · scripted_agent.py · llm_agent.py · report.py · standins.py
+tests/                              80 tests; test_demo.py runs every story, test_scoreboard.py every case
 docs/                               knowledge base — start at docs/README.md
 Components/, Facts.md, Simpler_Idea.md, *.pdf   original research and design documents
 ```
@@ -141,6 +147,7 @@ Components/, Facts.md, Simpler_Idea.md, *.pdf   original research and design doc
 | 5. The demo | Dec 7–8 | One command runs the whole attack and checks it from the audit log. It found a real bug: refused calls were logged as allowed | `python demo/run.py` |
 | 6. Integration | Dec 11–13 | Everyone's work merged into `main`; the real labeler now runs in the demo | 68 tests; demo passes with 3 stand-ins |
 | 7. Scenarios | Dec 13 | The demo becomes a harness: a second agent (coding) and a scoreboard of attack and harmless cases, with known gaps marked | `python demo/scoreboard.py` |
+| 8. A real model | Dec 13 | An LLM-driven agent runs the scenarios through the proxy, judged by outcomes from the audit log | `python demo/run.py --driver llm` |
 
 ## Where we are, and what's next
 

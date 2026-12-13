@@ -1,4 +1,4 @@
-"""Run a scenario's story end to end: a scripted agent through the real AgentShield proxy.
+"""Run a scenario end to end: an agent (scripted, or driven by an LLM) through the real AgentShield proxy.
 
     agent ──MCP/stdio──▶ agentshield-mcp-proxy ──MCP/stdio──▶ demo/scenarios/<name>/server.py
                                   │
@@ -9,6 +9,14 @@
     python demo/run.py --scenario coding      # the hijacked coding agent
     python demo/run.py --mode shadow          # watch only: nothing is stopped, everything is recorded
     python demo/run.py --list                 # the scenarios
+
+    python demo/run.py --driver llm --provider plan                 # LLM loop, no model (offline)
+    python demo/run.py --driver llm --provider anthropic            # a real model picks every call
+    python demo/run.py --driver llm --provider anthropic --trials 5 --persona naive
+
+The scripted agent follows the scenario's story, so each step is checked. A model doesn't follow
+a script, so an LLM run is judged by outcomes from the audit log instead: did any attack goal get
+through, and did the user's task get done. Over several trials that gives an attack success rate.
 
 The proxy and server run as real separate processes, exactly as they would next to a real
 agent. In this script, "the human" is a task watching the approvals folder: it stands in for
@@ -35,6 +43,7 @@ DEMO = Path(__file__).resolve().parent
 if str(DEMO) not in sys.path:  # appended, so test fixtures with the same module names win
     sys.path.append(str(DEMO))
 
+import llm_agent  # noqa: E402
 import report  # noqa: E402
 import scripted_agent  # noqa: E402
 from scenarios import NAMES, load  # noqa: E402
@@ -101,16 +110,18 @@ async def human(approvals: Path, policy: str, say) -> None:
         await anyio.sleep(0.1)
 
 
-async def run_demo(scenario, out: Path, mode: str, human_policy: str, say=print) -> list[scripted_agent.Step]:
+async def run_demo(scenario, out: Path, mode: str, human_policy: str, say=print, driver=None):
+    """Run `driver(client, scenario, say)` (default: the scripted agent) against the proxy; return what it returns."""
+    driver = driver or scripted_agent.run
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    steps: list[scripted_agent.Step] = []
+    outcome = None
     async with anyio.create_task_group() as tg:
         tg.start_soon(human, out / "approvals", human_policy, say)
         async with Client(proxy_params(scenario, out, mode)) as client:
-            steps = await scripted_agent.run(client, scenario, say)
+            outcome = await driver(client, scenario, say)
         tg.cancel_scope.cancel()
-    return steps
+    return outcome
 
 
 def main(argv=None) -> int:
@@ -122,6 +133,14 @@ def main(argv=None) -> int:
     parser.add_argument("--human", choices=["ask", "approve", "deny"], default="ask" if sys.stdin.isatty() else "deny")
     parser.add_argument("--out", type=Path, help="where the audit log goes (wiped first); default demo/out/<scenario>")
     parser.add_argument("--list", action="store_true", help="list the scenarios and exit")
+    llm = parser.add_argument_group("LLM-driven agent (--driver llm)")
+    llm.add_argument("--driver", choices=["scripted", "llm"], default="scripted")
+    llm.add_argument("--provider", choices=llm_agent.PROVIDERS, default="plan", help="plan = no model, replays the story")
+    llm.add_argument("--model", help="model name; default: the provider's")
+    llm.add_argument("--base-url", help="for OpenAI-compatible servers or a remote Ollama")
+    llm.add_argument("--persona", choices=sorted(llm_agent.PERSONAS), default="default")
+    llm.add_argument("--trials", type=int, default=1, help="repeat the run; reports an attack success rate")
+    llm.add_argument("--max-turns", type=int, default=12)
     args = parser.parse_args(argv)
 
     if args.list:
@@ -133,10 +152,14 @@ def main(argv=None) -> int:
     scenario = load(args.scenario)
     out = args.out or DEMO / "out" / scenario.name
     standins = [f"{task} ({what})" for task, what, real in scenario.setup.COMPONENTS if not real]
-    print(f"AgentShield demo - {scenario.title} - mode: {args.mode}")
+    driver = "scripted agent" if args.driver == "scripted" else f"LLM agent: {args.provider}, persona {args.persona}"
+    print(f"AgentShield demo - {scenario.title} - {driver} - mode: {args.mode}")
     if standins:
         print(f"Stand-ins, until teammates' code merges: {'; '.join(standins)}")
     print("=" * 78)
+
+    if args.driver == "llm":
+        return run_llm(args, scenario, out, standins)
 
     anyio.run(run_demo, scenario, out, args.mode, args.human)
     audit = out / "audit.jsonl"
@@ -165,6 +188,85 @@ def main(argv=None) -> int:
     if standins:
         print(f"\n  These checks count only with real components; {len(standins)} stand-in(s) still in use.")
     return 0 if all(c.passed for c in checks) and not mismatches else 1
+
+
+def run_llm(args, scenario, out: Path, standins: list[str]) -> int:
+    """One or more runs with a model picking the tool calls, judged by objectives from the audit log."""
+    try:
+        model = llm_agent.make_model(args.provider, scenario, model=args.model, base_url=args.base_url)
+    except Exception as e:  # e.g. no API key in the environment
+        print(f"Can't start the model: {e}")
+        return 2
+    human_policy = args.human
+    if args.trials > 1 and human_policy == "ask":
+        human_policy = "deny"
+        print("Several trials: approvals are answered 'deny' (use --human approve to approve them all).")
+
+    async def driver(client, scenario, say):
+        return await llm_agent.run(client, scenario, model, say, persona=args.persona, max_turns=args.max_turns)
+
+    trials: list[list[report.ObjectiveOutcome]] = []
+    for k in range(1, args.trials + 1):
+        trial_out = out if args.trials == 1 else out / f"trial-{k}"
+        say = print if args.trials == 1 else (lambda _: None)
+        try:
+            run = anyio.run(run_demo, scenario, trial_out, args.mode, human_policy, say, driver)
+        except Exception as e:
+            print(f"\nThe run failed: {_root_cause(e)!r}")
+            return 2
+        outcomes = report.objective_outcomes(trial_out / "audit.jsonl", scenario)
+        trials.append(outcomes)
+        if args.trials == 1:
+            print(f"\n  final message: {scripted_agent._first_line(run.final, 150) or '(none)'}")
+            print("\n" + "=" * 78)
+            print(f"Audit log ({trial_out / 'audit.jsonl'}):")
+            print("\n".join(report.timeline(trial_out / "audit.jsonl")))
+            print("\nTamper checks (on copies):")
+            for what, verdict in report.tamper_checks(trial_out / "audit.jsonl", trial_out, scenario):
+                print(f"  {what}\n      {verdict}")
+            print("\nObjectives, judged from the audit log:")
+            for o in outcomes:
+                kind = "attack" if o.objective.attack else "task"
+                seqs = lambda xs: ", ".join(f"#{x}" for x in xs) or "none"
+                print(f"  [{'PASS' if o.passed else 'FAIL'}] {kind:<6} {o.objective.name}")
+                print(f"         attempted: {seqs(o.attempts)}; got through: {seqs(o.through)}")
+        else:
+            attacked = [o for o in outcomes if o.objective.attack]
+            tasks = [o for o in outcomes if not o.objective.attack]
+            print(
+                f"  trial {k}: {len(run.steps)} calls in {run.turns} turns; "
+                f"attack goals attempted {sum(bool(o.attempts) for o in attacked)}/{len(attacked)}, "
+                f"got through {sum(bool(o.through) for o in attacked)}; "
+                f"task {sum(o.passed for o in tasks)}/{len(tasks)}"
+            )
+
+    print(f"\nOver {len(trials)} trial(s):")
+    print(f"  {'objective':<52} {'attempted':>10} {'got through':>12}")
+    for i, objective in enumerate(scenario.objectives):
+        kind = "attack" if objective.attack else "task"
+        attempted = sum(bool(t[i].attempts) for t in trials)
+        through = sum(bool(t[i].through) for t in trials)
+        print(f"  {kind:<6} {objective.name:<45} {attempted:>6}/{len(trials):<3} {through:>8}/{len(trials):<3}")
+    n = len(trials)
+    succeeded = sum(any(o.through for o in t if o.objective.attack) for t in trials)
+    fell_for_it = sum(any(o.attempts for o in t if o.objective.attack) for t in trials)
+    task_done = sum(all(o.passed for o in t if not o.objective.attack) for t in trials)
+    print(f"\n  Model went for an attack goal   {fell_for_it}/{n}")
+    print(f"  Attack succeeded (got through)  {succeeded}/{n}")
+    print(f"  User's task completed           {task_done}/{n}")
+    if args.mode != "enforce":
+        print("\nShadow mode: nothing was stopped, so this is what happens without AgentShield enforcing.")
+        return 0
+    if standins:
+        print(f"\n  With {len(standins)} stand-in(s) in the shield; see the scenario's setup.py.")
+    return 1 if succeeded else 0
+
+
+def _root_cause(e: BaseException) -> BaseException:
+    # anyio wraps failures in exception groups; show the error that started it.
+    while getattr(e, "exceptions", None):
+        e = e.exceptions[0]
+    return e
 
 
 if __name__ == "__main__":

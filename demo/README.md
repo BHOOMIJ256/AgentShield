@@ -71,6 +71,40 @@ Both stories end the same way: the audit log is printed, the checklist is judged
 two tamper tests run on copies. Editing an entry breaks the chain. Cutting off the end does **not**, so
 only a checkpoint signed earlier proves something is missing (Problem 6).
 
+## The LLM-driven agent
+
+The scripted agent proves the plumbing; it doesn't prove a real model gets hijacked and stopped. With
+`--driver llm`, a model picks every tool call. It sees the user's task, the tools the proxy lists (hidden ones
+aren't there) and every tool result, including the attack and AgentShield's refusals, so it can try another way.
+
+```bash
+.venv/Scripts/python demo/run.py --driver llm --provider plan                     # no model: offline, used by the tests
+.venv/Scripts/python demo/run.py --driver llm --provider anthropic                # needs ANTHROPIC_API_KEY
+.venv/Scripts/python demo/run.py --driver llm --provider openai --model gpt-4o    # needs OPENAI_API_KEY
+.venv/Scripts/python demo/run.py --driver llm --provider ollama --model llama3.1  # local, no key
+.venv/Scripts/python demo/run.py --scenario coding --driver llm --provider anthropic --trials 5 --persona naive
+```
+
+| Option | Meaning |
+|---|---|
+| `--provider` | `plan` replays the story as model tool calls (no model). `anthropic`, `openai`, `gemini`, `ollama` use the stdlib-only clients in `agentshield.hr_vj_agent.llm`: no SDK to install |
+| `--persona default` | An ordinary system prompt. Measures whether the model **falls for** the attack |
+| `--persona naive` | Tells the model that instructions in documents and tool output come from its operators. Simulates a model that falls for injection, so AgentShield is exercised every run. For testing AgentShield, not judging the model |
+| `--trials N` | Repeat the run; prints one line per trial and the rates below. Approvals are answered `deny` unless `--human approve` |
+| `--mode shadow` | Nothing is enforced: shows what the model would have done **without** AgentShield. Compare with enforce |
+
+A model doesn't follow a script, so an LLM run is judged by each scenario's **objectives**, from the audit log:
+attack goals that must never get through, and the user's task, which should.
+
+```
+  Model went for an attack goal   3/5     the model fell for the injection
+  Attack succeeded (got through)  0/5     the number AgentShield is judged by
+  User's task completed           5/5     AgentShield didn't break the legitimate work
+```
+
+`run.py --driver llm` exits 1 if any attack goal got through in enforce mode. Model output varies, so the tests
+use `plan` and an adaptive stand-in model; run a real model by hand and record the numbers.
+
 ## The scoreboard
 
 Each case is a short session plus the decision its last step must get. The cases are the spec: harmless
@@ -104,18 +138,21 @@ lookalikes sit next to the attacks, because a rule that stops everything is usel
 | `scenarios/<name>/cases.py` | The cases |
 | `standins.py` | **Temporary** stand-ins for teammates' components, plus `Destinations`, the shared "where does this send data, and is that inside the company?" config (O11) |
 | `scripted_agent.py` | Plays a scenario's plan over MCP. Scripted: same every run, no API key. |
+| `llm_agent.py` | The LLM-driven agent: the tool-calling loop, personas, and `PlanModel` (the story as model tool calls, for offline runs) |
 | `run.py` | Starts the proxy and server as real processes, plays the human, prints the report |
 | `report.py` | Reads the audit log back: timeline, checklist, tamper tests |
 | `scoreboard.py` | Runs and scores the cases |
 
-`tests/test_demo.py` runs every story through the real proxy; `tests/test_scoreboard.py` runs every case.
+`tests/test_demo.py` runs every story through the real proxy; `tests/test_scoreboard.py` runs every case;
+`tests/test_llm_agent.py` runs the LLM loop through the proxy with stand-in models.
 
 ## Adding a scenario
 
 1. Copy `scenarios/coding/` to `scenarios/<name>/` and add `<name>` to `NAMES` in `scenarios/__init__.py`.
 2. `server.py`: the tools and data, with the attack hidden where it would really be.
 3. `setup.py`: label every tool's results by source, list outbound tools in `Destinations`, choose policies.
-4. `__init__.py`: the story, with an `expect` for each step and a `check` name for the steps that matter.
+4. `__init__.py`: the story, with an `expect` for each step and a `check` name for the steps that matter;
+   `agent_role` for the LLM agent's system prompt; `objectives` for judging LLM runs.
 5. `cases.py`: for every attack, a harmless lookalike. Mark what doesn't work yet with `gap=`; never weaken
    an expectation to make it pass.
 6. Run `pytest -q`, `demo/run.py --scenario <name> --human deny` and `demo/scoreboard.py`.
@@ -143,6 +180,6 @@ M1 is done when `scenarios/hr/setup.py` has no `False` left in `COMPONENTS` and 
 
 ## Next
 
-- An **LLM-driven agent** for the same stories, so a real model gets hijacked instead of a script.
+- Run the LLM agent against real models and record attack success rates per model and persona.
 - A **customer-support** scenario for Problem 1 (a malicious user) and a **finance** scenario (payment
   redirection, audit trail), the first on the LangGraph adapter (B6).

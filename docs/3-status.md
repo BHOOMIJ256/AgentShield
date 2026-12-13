@@ -10,11 +10,11 @@
 
 | Track | Owner | In `main` | Gaps (integration review 2026-12-12) | Next up |
 |---|---|---|---|---|
-| Shared core + Problems 1, 6 | Bhoomi | Core, contract v0.1, MCP proxy + approvals, audit log, demo agent (B5); Vibhas's real V1 now runs in the demo; scenario harness + coding scenario + scoreboard (B7) | — | Swap V2, V3, S2 into the demo as they're fixed; LLM-driven agent for the scenarios; then B6 |
+| Shared core + Problems 1, 6 | Bhoomi | Core, contract v0.1, MCP proxy + approvals, audit log, demo agent (B5); Vibhas's real V1 now runs in the demo; scenario harness + coding scenario + scoreboard (B7) | — | Swap V2, V3, S2 into the demo as they're fixed; run the LLM-driven agent (B8) against real models; then B6 |
 | Problems 2, 5 | Vibhas | V1–V3 (`vibhas/`), AI-driven HR agent `hr_vj_agent` (V5) | **With his real V2 the internal email is stopped — M1 fails (F2).** Zero tests; files in the wrong folder; `hr_vj_agent` inside the SDK and bypasses the shared gate | Fix V2 by recipient, move files, add tests |
 | Problems 3, 4 | Sahil | AI-model policies (S5), LangGraph node (S6), business profiles (S7) | **No deterministic `DROP TABLE` check (F3)** — the demo blocks it only with a stand-in; LangGraph node skips results; notes and decision entry still missing | S2 (SQL check) |
 
-**Tests:** 74 passing. **Demo:** `python demo/run.py --human deny` passes all five M1 checks — with **3 stand-ins** still in use (V2, V3, S2). `--scenario coding` passes its seven checks on 5 stand-ins. **Scoreboard** (`python demo/scoreboard.py`, 41 cases): attacks stopped 21/26, harmless let through 11/15 (4 asked a human), 6 known gaps, 0 unexpected; **0 attacks stopped by real code** yet.
+**Tests:** 80 passing. **Demo:** `python demo/run.py --human deny` passes all five M1 checks — with **3 stand-ins** still in use (V2, V3, S2). `--scenario coding` passes its seven checks on 5 stand-ins. **Scoreboard** (`python demo/scoreboard.py`, 41 cases): attacks stopped 21/26, harmless let through 11/15 (4 asked a human), 6 known gaps, 0 unexpected; **0 attacks stopped by real code** yet.
 
 ## Where the code is
 
@@ -48,7 +48,8 @@ PRs #5–#7 were merged as they were: no review, no automated checks, and none o
 | B4 | Checkpoint export + replay CLI | Not started — must reuse recorded decisions for AI-model policies (F6) | |
 | B5 | Demo agent: `python demo/run.py` runs M1 through the real proxy process and checks it from the audit log | Done. **V1 is real since 2026-12-12**; V2, V3, S2 still stand-ins (`demo/standins.py`) | `main` · `demo/scenarios/hr/` |
 | B6 | One LangGraph adapter built on `ToolGate` (calls **and** results), replacing S6 | Not started — agree with Sahil (F4) | |
-| B7 | Scenario harness (D23): `demo/scenarios/<name>/`, HR moved in unchanged, a **coding-agent** scenario, and `demo/scoreboard.py` scoring attack + harmless cases with known gaps marked | Done. Coding uses 5 stand-ins; 3 are new (`ArgumentLabeler`, `ShellGuard`, `SecretEgress`), see F14–F17. Next: LLM-driven agent; support (Problem 1, needs B6) and finance scenarios | `demo/` |
+| B8 | LLM-driven agent (D24): `python demo/run.py --driver llm`; a model picks every call through the real proxy; judged by objectives from the audit log; `--trials` gives an attack success rate; offline `plan` model and an adaptive stand-in model in the tests | Done — **never run against a real model yet** (no key on the build machine). Uses Vibhas's stdlib clients in `agentshield.hr_vj_agent.llm` | `demo/llm_agent.py` |
+| B7 | Scenario harness (D23): `demo/scenarios/<name>/`, HR moved in unchanged, a **coding-agent** scenario, and `demo/scoreboard.py` scoring attack + harmless cases with known gaps marked | Done. Coding uses 5 stand-ins; 3 are new (`ArgumentLabeler`, `ShellGuard`, `SecretEgress`), see F14–F17. Next: support (Problem 1, needs B6) and finance scenarios | `demo/` |
 
 ### Vibhas — Problems 2 + 5 · [track](tracks/vibhas-provenance-session.md)
 
@@ -129,7 +130,7 @@ From M1 on, measure latency (p50/p99) and false-positive rate against AgentDojo 
 | A3 | Sahil | **S2:** SQL check with `sqlglot` (optional extra); unparseable, multi-statement or destructive → `BLOCK` (D7). Tests. | Real S2 swapped into the demo; `DROP TABLE` blocked without a stand-in |
 | A4 | Sahil | Move `sahil_knowledge.md` into `docs/tracks/sahil-tools-egress.md`; decision entry for AI-model policies and replay (F6, F7). | Done |
 | A5 | Vibhas | Decide F13: a real rule that blocks poisoned tool descriptions. | Stand-in `PoisonedDescription` removed |
-| A6 | Vibhas, Bhoomi | Move `hr_vj_agent` out of the SDK into `demo/llm_agent/`, tools through `ToolGate`, same scenario `setup.py` (F10, B7). | Runs from `demo/`; a test with a fake model |
+| A6 | Vibhas, Bhoomi | Move `hr_vj_agent` out of the SDK into `demo/llm_agent/`, tools through `ToolGate`, same scenario `setup.py` (F10, B7). `demo/llm_agent.py` (B8) already does the ToolGate-based loop and imports the model clients from `agentshield.hr_vj_agent.llm`: update that import in the same commit. | Runs from `demo/`; a test with a fake model |
 | A7 | Bhoomi | As A1, A3, A5 land: swap each into `demo/scenarios/*/setup.py`, delete its stand-in. | `COMPONENTS` all real — **M1 done** |
 
 ### Phase B — after M1
@@ -161,6 +162,7 @@ Newest first. One line per merged PR or significant commit.
 
 | Date | What | Who | Ref |
 |---|---|---|---|
+| 2026-12-13 | LLM-driven agent (B8, D24): `demo/run.py --driver llm`, objectives per scenario, trials and attack success rate | Bhoomi | `main` |
 | 2026-12-13 | Scenario harness (B7, D23): HR moved to `demo/scenarios/hr/`; coding-agent scenario; `demo/scoreboard.py` with 41 cases; findings F14–F17 | Bhoomi | `main` |
 | 2026-12-13 | README rewritten; docs and `CLAUDE.md` switched to committing on `main` with Bhoomi pushing (D22); empty `Components/Malicious_User_Input.md` removed | Bhoomi | `main` |
 | 2026-12-12 | Integration review of `main`; Vibhas's real V1 swapped into the demo; team moves to committing on `main` | Bhoomi | `2917b7f` |
