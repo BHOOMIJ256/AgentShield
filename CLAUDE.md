@@ -17,7 +17,7 @@ Provenance-aware runtime authorization and audit for AI agents. Three people bui
 | Sahil | `src/agentshield/policies/tools.py`, `src/agentshield/policies/egress.py` |
 | Bhoomi | `model.py`, `kernel.py`, `audit.py`, `input/`, `adapters/`, `demo/` |
 
-`model.py` and `kernel.py` are the shared contract. Don't change them as a side effect of other work; a contract change is its own PR, updates `docs/2-architecture.md`, and needs review from all three.
+`model.py` and `kernel.py` are the shared contract. Don't change them as a side effect of other work; a contract change is agreed by all three, and is its own commit that also updates `docs/2-architecture.md` and adds a decision entry.
 
 ## Rules for labelers and policies
 
@@ -32,5 +32,7 @@ Provenance-aware runtime authorization and audit for AI agents. Three people bui
 - Core package has no required dependencies; heavy libraries go in an optional extra and are imported inside the module that needs them.
 - Frozen dataclasses for shared types; `str, Enum` enums; `from __future__ import annotations`.
 - Tests use hand-written `Label`s so no track waits on another.
-- Never commit to `main`. Branch `<owner>/<task>`, PR into `main`.
-- When a task's state changes, update `docs/3-status.md` in the same PR. Decisions go in `docs/4-decisions.md` (append-only).
+- **Work happens directly on `main`; no feature branches or PRs (decision D22).**
+- **Never run `git commit` or `git push`.** Bhoomi makes every commit and push herself. Edit files only, then tell her what changed and suggest the commands.
+- Before a push, `pytest` and `python demo/run.py --human deny` must both pass; run them after your edits.
+- When a task's state changes, update `docs/3-status.md` in the same change. Decisions go in `docs/4-decisions.md` (append-only).

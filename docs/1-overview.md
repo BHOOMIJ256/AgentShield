@@ -62,6 +62,12 @@ Full reasoning per problem: [6_Catgeories.md](../Components/6_Catgeories.md).
 | 2026-10-02 | Shared types + audit log committed to `main` | commit `ec745d7` |
 | 2026-10-03 | Policy kernel + team plan; ownership split agreed | branch `foundation`, commit `b89933f` |
 | 2026-10-06 | This knowledge base | branch `foundation` |
+| 2026-10-10 | Contract v0.1 settled (D14–D19); MCP proxy with out-of-band approvals and hidden poisoned tools (D20, D21) | PR #2 |
+| 2026-11-08 – 11-15 | First real policies: source tagging and the trifecta rule (Vibhas); AI-model reviewers and a LangGraph node (Sahil). Review finds the trifecta stops internal email (F2) and there's no real `DROP TABLE` check (F3) | [Status](3-status.md) |
+| 2026-12-06 | Shared core, proxy and docs merged into `main` | PR #1 |
+| 2026-12-07 – 12-08 | Flagship demo: `python demo/run.py` runs the attack through the real proxy and checks it from the audit log; it finds refused calls being logged as allowed (F9, fixed) | PRs #3, #4 |
+| 2026-12-11 – 12-12 | All teammate work merged into `main`; integration review with the real code; Vibhas's labeler runs in the demo | PRs #5–#7 |
+| 2026-12-13 | Work moves to committing directly on `main`, with Bhoomi making every push (D22) | [Decisions](4-decisions.md) |
 
 ## Known limits — say these out loud
 

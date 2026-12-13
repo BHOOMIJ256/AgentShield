@@ -4,7 +4,7 @@
 
 > Update this file in the same commit that changes a task's state. Status values: `Done`, `Merged — needs work`, `In progress`, `Blocked`, `Not started`.
 >
-> **How we work from 2026-12-12:** everything is committed directly on `main` — no more feature branches or PRs. Before every push, run `python -m pytest -q` **and** `python demo/run.py --human deny`; both must pass. Pull before you start so you don't overwrite each other.
+> **How we work from 2026-12-13 (D22):** everything is committed directly on `main` — no feature branches or PRs. **Bhoomi closes out the project and makes every commit and push**; teammates hand changes to her. Before every push, `python -m pytest -q` **and** `python demo/run.py --human deny` must both pass.
 
 ## At a glance
 
@@ -96,7 +96,7 @@ What was checked: `main` after PRs #5–#7 — clean install, full test suite (6
 | F6 | Replay can't re-ask an AI model and expect the same answer; replay must reuse the recorded decision. Needs a decision entry. | Sahil + Bhoomi |
 | F7 | No decision entry for the AI-model policies; `sahil_knowledge.md` still at the repo root instead of his track doc. | Sahil |
 | F10 | `hr_vj_agent` is an example agent inside the SDK package; it has its own approval prompt in the agent's process (against D20) and bypasses `ToolGate`, so it misses hidden tools and refusal records; uses V2 (F2); no tests. Proposal: move to `demo/llm_agent/`, call tools through `ToolGate`, share `demo/shield_setup.py`. | Vibhas, with Bhoomi |
-| F12 | PRs #5–#7 were merged without review or any automated check, which is how F2 reached `main`. Now that we commit to `main` directly, **run the tests and the demo before every push**; consider a GitHub Actions check that runs both. | Everyone |
+| F12 | PRs #5–#7 were merged without review or any automated check, which is how F2 reached `main`. Now that we commit to `main` directly (D22), **the tests and the demo run before every push**; consider a GitHub Actions check that runs both. | Bhoomi |
 | F13 | Nothing real hides poisoned tools: `MCPLabeler` labels descriptions but no policy votes `BLOCK` on them. Decide: Vibhas adds a description rule, or the demo's stand-in becomes a real policy. | Vibhas |
 
 ## Milestone M1 — flagship demo
@@ -156,7 +156,8 @@ Newest first. One line per merged PR or significant commit.
 
 | Date | What | Who | Ref |
 |---|---|---|---|
-| 2026-12-12 | Integration review of `main`; Vibhas's real V1 swapped into the demo; team moves to committing on `main` | Bhoomi | `main` |
+| 2026-12-13 | README rewritten; docs and `CLAUDE.md` switched to committing on `main` with Bhoomi pushing (D22); empty `Components/Malicious_User_Input.md` removed | Bhoomi | `main` |
+| 2026-12-12 | Integration review of `main`; Vibhas's real V1 swapped into the demo; team moves to committing on `main` | Bhoomi | `2917b7f` |
 | 2026-12-12 | AI-model policies, LangGraph node, business profiles (S5–S7) merged | Sahil · merged by Bhoomi | PR #7 · `dedb692` |
 | 2026-12-11 | V1–V3 provenance + trifecta merged | Vibhas | PR #6 · `fd1e927` |
 | 2026-12-11 | `hr_vj_agent` (V5) merged | Vibhas | PR #5 · `74c47a5` |

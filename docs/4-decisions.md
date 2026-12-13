@@ -88,6 +88,10 @@ Append-only. To reverse a decision, add a new entry that says which one it super
 **Why:** A poisoned description does its damage just by being read (component #10). Asking a human about a tool listing mid-session makes no sense, so anything at or above `REQUIRE_APPROVAL` hides the tool. An agent that already knows the tool's name is still refused.
 **Means:** `ToolGate.describe_tool` and `ToolGate.hidden`.
 
+### D22 · 2026-12-13 · Work directly on `main`; Bhoomi makes every commit and push (supersedes D13)
+**Why:** All tracks are merged and the project is being closed out. PRs #5–#7 were merged without review anyway (F12), so the PR step added delay without adding safety. One person pushing keeps `main` consistent while the remaining integration work lands.
+**Means:** No feature branches or PRs. Bhoomi commits and pushes; teammates hand changes to her; Claude edits files only. The safety check moves from review to running `pytest` and `python demo/run.py --human deny` before every push. Contract changes still need all three to agree. See [Contributing](5-contributing.md).
+
 ## Open questions
 
 | ID | Question | Owner | Blocks | Recommendation |

@@ -1,6 +1,6 @@
 # AgentShield Knowledge Base
 
-The single place to understand what AgentShield is, how it is built, what is done, and what each of us is working on. If something here is wrong or stale, fixing it is part of your PR.
+The single place to understand what AgentShield is, how it is built, what is done, and what each of us is working on. If something here is wrong or stale, fixing it is part of your change.
 
 ## Read in this order
 
@@ -8,9 +8,9 @@ The single place to understand what AgentShield is, how it is built, what is don
 |---|---|---|---|
 | 1 | [Overview](1-overview.md) | Why this exists, the six problems, what we build vs. borrow, how we got here | Scope changes |
 | 2 | [Architecture](2-architecture.md) | The four building blocks, the shared contract, how to write a labeler or policy | The contract changes (needs all three reviews) |
-| 3 | [Status](3-status.md) | What is done, in progress, blocked; milestone M1 | **Every PR that moves a task** |
+| 3 | [Status](3-status.md) | What is done, in progress, blocked; milestone M1 | **Every change that moves a task** |
 | 4 | [Decisions](4-decisions.md) | Every decision we made and why; open questions and who owns them | A decision is made or a question is raised |
-| 5 | [Contributing](5-contributing.md) | Setup, branches, PRs, reviews, definition of done | The way we work changes |
+| 5 | [Contributing](5-contributing.md) | Setup, how changes reach `main`, definition of done | The way we work changes |
 | — | [Glossary](glossary.md) | Every term we use: label, trust, trifecta, shadow mode, checkpoint… | A new term appears |
 
 Then read **your own track**:
@@ -25,7 +25,7 @@ Reading the other two tracks is worth ten minutes — the "Coordination points" 
 
 ## Keeping it alive
 
-- **Status** is updated in the same PR that changes a task's state. The PR template has a checkbox for it.
+- **Status** is updated in the same commit that changes a task's state.
 - **Decisions** are appended, never rewritten. If a decision is reversed, add a new entry that supersedes the old one.
 - **Architecture** only changes together with a change to `model.py` or `kernel.py`, and both need review from all three of us.
 - **Tracks** are owned by their owner. Edit your own freely; suggest changes to others' in review.

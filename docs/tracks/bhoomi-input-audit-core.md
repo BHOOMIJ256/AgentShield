@@ -64,7 +64,7 @@ The LangGraph adapter comes second: wrap the tool node, and use LangGraph's `int
 
 - A policy that runs on `USER_INPUT` events, calls Prompt Guard or LLM Guard, and votes `WARN` with the classifier's score in the reason. Never `BLOCK` (decision D3).
 - Heavy model dependency → optional extra `[input]`.
-- `Components/Malicious_User_Input.md` is empty — use it, or this track, for notes on which classifier and why.
+- Keep notes on which classifier was chosen, and why, in this track.
 
 ## B4 — finishing Problem 6
 
@@ -82,7 +82,7 @@ Fixtures: a resume with a hidden instruction, a salaries table, an email tool, a
 |---|---|
 | Vibhas | The proxy produces the `TOOL_DESCRIPTION` and `TOOL_RESULT` events his labelers tag. The demo needs V1 + V2. |
 | Sahil | The proxy produces the `TOOL_CALL` events his policies check. The demo needs S1 + S2. |
-| Both | Any contract change: you open the PR, both review. |
+| Both | Any contract change: agreed by all three before you commit it (D22). |
 
 ## References
 
