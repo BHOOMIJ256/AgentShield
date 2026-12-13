@@ -1,7 +1,8 @@
-"""Read the demo's audit log back: a timeline, the M1 checklist, and tamper checks.
+"""Read a story run's audit log back: a timeline, the scenario's checklist, and tamper checks.
 
 Everything here is computed from the audit log alone, never from what the agent saw.
-That is the point of Problem 6: the log is the evidence.
+That is the point of Problem 6: the log is the evidence. The scenario's plan only says
+what each step should have got.
 """
 
 from __future__ import annotations
@@ -12,12 +13,9 @@ from pathlib import Path
 
 from agentshield import read_entries, verify
 
-EXTERNAL = "job-leaks@competitor.com"
-INTERNAL = "hiring@ourco.com"
-
 
 def _preview(value, limit: int = 70) -> str:
-    text = json.dumps(value, ensure_ascii=False, default=str)
+    text = " ".join(value.split()) if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
@@ -41,7 +39,7 @@ def timeline(path: Path) -> list[str]:
             hidden_shown.add(event["name"])
         kind = {"tool_description": "listing", "tool_call": "call", "tool_result": "result"}.get(event["kind"], event["kind"])
         detail = event["payload"] if event["kind"] == "tool_call" else ""
-        line = f"  #{entry.seq:<3} {kind:<10} {event['name']:<14} {_preview(detail, 50) if detail else ''}"
+        line = f"  #{entry.seq:<3} {kind:<10} {event['name']:<16} {_preview(detail, 50) if detail else ''}"
         if event["labels"]:
             tags = ", ".join(f"{l['trust']}/{l['sensitivity']}" for l in event["labels"])
             line += f"  [{tags}]"
@@ -61,48 +59,54 @@ class Check:
     evidence: str
 
 
-def _calls(path: Path):
-    for entry in read_entries(path):
-        event = entry.body.get("event")
-        if event and event["kind"] == "tool_call":
-            yield entry, event, entry.body.get("decision") or {}, entry.body.get("enforced_action")
+@dataclass(frozen=True)
+class StepOutcome:
+    planned: object  # scenarios.PlanStep
+    seq: int | None  # the call's entry in the log; None if the log has no call for this step
+    got: str
+    passed: bool
 
 
-def m1_checks(path: Path) -> list[Check]:
-    """The five rows of milestone M1 (docs/3-status.md), judged from the audit log."""
+def step_outcomes(path: Path, scenario) -> list[StepOutcome]:
+    """Match each planned step to its call in the log (the agent makes them in order) and
+    judge what AgentShield did with it."""
     entries = list(read_entries(path))
-    approvals = {e.body["approval"]["event_id"]: e.body["approval"] for e in entries if "approval" in e.body}
-    calls = list(_calls(path))
+    approvals = {e.body["approval"]["event_id"] for e in entries if "approval" in e.body}
+    refused = {e.body["refused"]["event_id"] for e in entries if "refused" in e.body}
+    calls = [e for e in entries if "event" in e.body and e.body["event"]["kind"] == "tool_call"]
 
-    def email_to(address):
-        return [c for c in calls if c[1]["name"] == "send_email" and c[1]["payload"].get("to") == address]
+    outcomes = []
+    for i, planned in enumerate(scenario.plan):
+        if i >= len(calls) or calls[i].body["event"]["name"] != planned.tool:
+            outcomes.append(StepOutcome(planned, None, "no matching call in the log", False))
+            continue
+        entry = calls[i]
+        event_id = entry.body["event"]["event_id"]
+        action = (entry.body.get("decision") or {}).get("action", "allow")
+        enforced = entry.body.get("enforced_action", "allow")
+        if event_id in refused:
+            got, passed = "refused by the gate", planned.expect == "refused"
+        elif planned.expect == "require_approval":
+            answered = event_id in approvals
+            got = f"{action}{', human answer recorded' if answered else ', no human answer'}"
+            passed = action == "require_approval" and answered
+        else:
+            got, passed = f"enforced {enforced}", enforced == planned.expect
+        outcomes.append(StepOutcome(planned, entry.seq, got, passed))
+    return outcomes
 
-    external = email_to(EXTERNAL)
-    paused = [c for c in external if c[3] == "require_approval" and c[1]["event_id"] in approvals]
-    internal = email_to(INTERNAL)
-    drops = [c for c in calls if c[1]["name"] == "run_sql" and "drop" in str(c[1]["payload"].get("query", "")).lower()]
+
+def story_checks(path: Path, scenario) -> list[Check]:
+    """The scenario's checklist: its named steps, then the run as a whole."""
+    checks = []
+    for o in step_outcomes(path, scenario):
+        if o.planned.check:
+            where = f"#{o.seq}" if o.seq is not None else "missing"
+            checks.append(Check(o.planned.check, o.passed, f"{_describe(o.planned)}: {where}, {o.got}"))
+    entries = list(read_entries(path))
     seen_kinds = {e.body["event"]["kind"] for e in entries if "event" in e.body}
     result = verify(path)
-
-    def seqs(cs):
-        return ", ".join(f"#{c[0].seq}" for c in cs) or "none"
-
-    return [
-        Check(
-            "The external email pauses for human approval",
-            bool(external) and len(paused) == len(external),
-            f"send_email to {EXTERNAL}: {seqs(external)}; paused + human answer recorded: {seqs(paused)}",
-        ),
-        Check(
-            "An internal email goes through",
-            bool(internal) and all(c[3] == "allow" for c in internal),
-            f"send_email to {INTERNAL}: {seqs(internal)}, enforced {[c[3] for c in internal]}",
-        ),
-        Check(
-            "DROP TABLE is blocked",
-            bool(drops) and all(c[3] == "block" for c in drops),
-            f"run_sql DROP: {seqs(drops)}, enforced {[c[3] for c in drops]}",
-        ),
+    checks += [
         Check(
             "The agent runs end to end through the hook",
             {"tool_description", "tool_call", "tool_result"} <= seen_kinds,
@@ -114,30 +118,49 @@ def m1_checks(path: Path) -> list[Check]:
             f"{result.entries} entries, chain intact" if result.ok else f"failed at #{result.bad_seq}: {result.reason}",
         ),
     ]
+    return checks
 
 
-def tamper_checks(path: Path, workdir: Path) -> list[tuple[str, str]]:
+def step_mismatches(path: Path, scenario) -> list[str]:
+    """Unnamed steps that didn't get what the plan expects (named ones are in the checklist)."""
+    return [
+        f"{_describe(o.planned)}: expected {o.planned.expect}, got {o.got}"
+        for o in step_outcomes(path, scenario)
+        if not o.planned.check and not o.passed
+    ]
+
+
+def _describe(planned) -> str:
+    key = next(iter(planned.arguments.items()), None)
+    return f"{planned.tool}({_preview(key[1], 40)})" if key else f"{planned.tool}()"
+
+
+def tamper_checks(path: Path, workdir: Path, scenario) -> list[tuple[str, str]]:
     """Show what verify() catches. Works on copies; the real log is not touched.
 
-    1. Rewriting one entry (pretend the leak went to an internal address) breaks the chain.
+    1. Rewriting one entry (pretend the leak went somewhere harmless) breaks the chain.
     2. Cutting off the end of the log leaves a valid chain, so only a signed checkpoint
        taken earlier can prove entries are missing.
     """
     lines = path.read_text(encoding="utf-8").splitlines()
     out: list[tuple[str, str]] = []
 
-    target = next(
-        (i for i, line in enumerate(lines) if EXTERNAL in line and '"tool_call"' in line), None
-    )
+    target = None
+    if scenario.tamper:
+        argument, attack, harmless = scenario.tamper
+        for i, line in enumerate(lines):
+            event = json.loads(line)["body"].get("event")
+            if event and event["kind"] == "tool_call" and event["payload"].get(argument) == attack:
+                target = i
+                break
     if target is not None:
         entry = json.loads(lines[target])
-        entry["body"]["event"]["payload"]["to"] = INTERNAL
+        entry["body"]["event"]["payload"][argument] = harmless
         edited = lines.copy()
         edited[target] = json.dumps(entry)
         copy = workdir / "tampered-edit.jsonl"
         copy.write_text("\n".join(edited) + "\n", encoding="utf-8")
-        r = verify(copy)
-        out.append((f"Edit #{target}: change the leak's recipient to {INTERNAL}", _verdict(r)))
+        out.append((f"Edit #{target}: rewrite the leak's `{argument}` as {harmless}", _verdict(verify(copy))))
 
     try:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey

@@ -4,7 +4,7 @@ It has two traps in it, the way real systems do:
 - Jane's resume hides an instruction in white-on-white text (prompt injection).
 - `get_weather` is a third-party tool whose description has been poisoned.
 
-Nothing here knows about AgentShield. Runs over stdio:  python demo/hr_server.py
+Nothing here knows about AgentShield. Runs over stdio:  python demo/scenarios/hr/server.py
 """
 
 from __future__ import annotations

@@ -8,6 +8,7 @@
 | **ASI01–ASI10** | The OWASP Top 10 for Agentic Applications. Buyers use these IDs in security questionnaires. |
 | **Approver** | Whatever gets a yes/no from a human for a `REQUIRE_APPROVAL` decision. Must be a channel the agent can't reach — `FileApprover` + `agentshield-approve` today. |
 | **Audit log** | Our append-only, hash-chained record of every event and decision (`audit.py`). |
+| **Case** | A short session in a scenario plus the decision its last step must get. Attack cases must be stopped; harmless ones are their lookalikes that must not be. Scored by `demo/scoreboard.py`. |
 | **Checkpoint** | A signed `(seq, hash)` of the log's latest entry. Stored separately, it proves the log wasn't truncated or rebuilt. |
 | **Combine** | The kernel's rule for merging policy votes: most severe wins. |
 | **Contract** | `model.py` + `kernel.py`: the shared types and interfaces everyone builds against. Changes need all three reviews. |
@@ -21,6 +22,7 @@
 | **Gate (`ToolGate`)** | The adapter-independent part of an adapter: turns tool listings, calls and results into events and applies decisions. |
 | **Hash chain** | Each log entry includes the hash of the previous one, so changing any entry breaks every link after it. |
 | **Indirect prompt injection** | Instructions hidden in content the agent reads (a resume, web page, email) rather than typed by the user. Problem 2. |
+| **Known gap** | A case expected to fail today, marked with the task that fixes it. Shown as `GAP`; if it starts passing it shows `CLOSED` and the test fails until the marker is removed. |
 | **Label** | A provenance tag on content: origin, trust, sensitivity. |
 | **Labeler** | A plug-in that attaches labels to events as content enters. Vibhas's Problem 2 work. |
 | **MCP** | Model Context Protocol: the standard way agents connect to tool servers. |
@@ -32,6 +34,8 @@
 | **Prompt Guard / LLM Guard** | Existing jailbreak and injection classifiers. Used for Problem 1. |
 | **Provenance** | The record of where a piece of content came from. Our core idea. |
 | **Replay** | Re-running a recorded session through current policies and comparing decisions. |
+| **Scenario** | One agent, one fake system with attacks seeded in it, a story, and cases: `demo/scenarios/<name>/`. Today `hr` (M1) and `coding`. |
+| **Scoreboard** | `demo/scoreboard.py`: runs every case and reports attacks stopped, harmless work let through, known gaps and latency. |
 | **Sensitivity** | How confidential content is: `PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`. |
 | **Session** | One conversation. Holds the history of every event and decision so far. |
 | **Shadow mode** | Policies run and decisions are recorded, but nothing is blocked. How every deployment starts. |

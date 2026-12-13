@@ -22,6 +22,7 @@ Three jobs:
 | B3 | Problem 1: classifier as an advisory policy | Prompt Guard / LLM Guard result appears in the decision reasons; votes `WARN` only | Contract v0.1 (`USER_INPUT`) |
 | B4 | Audit remainder: checkpoint export + replay CLI | A recorded session can be re-run through current policies and the decisions compared | O6 |
 | B5 | Demo agent | Runs the flagship scenario and `DROP TABLE` end to end | B2, V1, V2, S1, S2 |
+| B7 | Scenario harness (D23) | Several agents, each with a story through the real proxy and scored attack + harmless cases; `demo/scoreboard.py` | B5 |
 
 ## Files you own
 
@@ -74,7 +75,11 @@ The LangGraph adapter comes second: wrap the tool node, and use LangGraph's `int
 
 ## B5 — demo agent
 
-Fixtures: a resume with a hidden instruction, a salaries table, an email tool, a database tool. Scenarios: the trifecta (external email pauses, internal passes) and `DROP TABLE` (blocked). Finish by running `verify()` on the audit log. This is milestone M1.
+Fixtures: a resume with a hidden instruction, a salaries table, an email tool, a database tool. Scenarios: the trifecta (external email pauses, internal passes) and `DROP TABLE` (blocked). Finish by running `verify()` on the audit log. This is milestone M1. Lives in `demo/scenarios/hr/` since B7.
+
+## B7 — scenario harness
+
+The demo is a set of scenarios (D23): `demo/scenarios/<name>/` holds the MCP server, the shield setup, the story (each step with its expected decision) and the cases. `demo/run.py --scenario <name>` runs the story through the real proxy; `demo/scoreboard.py` scores the cases. Done: `hr` (M1) and `coding`. Next: an LLM-driven agent for the same stories (reusing `hr_vj_agent`'s model clients, through `ToolGate`), then `support` (Problem 1; needs B6 to see the user's message) and `finance`. How to add one: [demo/README.md](../../demo/README.md#adding-a-scenario).
 
 ## Coordination points
 

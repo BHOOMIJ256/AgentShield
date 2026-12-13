@@ -1,6 +1,6 @@
-"""The demo's AgentShield configuration: which labelers and policies run.
+"""The HR scenario's AgentShield configuration: which labelers and policies run.
 
-The proxy loads this with `--setup shield_setup:build`. As teammates' work merges, swap
+The proxy loads this with `--setup scenarios.hr.setup:build`. As teammates' work merges, swap
 the stand-in on each line for the real class and flip its entry in COMPONENTS.
 """
 
@@ -9,9 +9,7 @@ from __future__ import annotations
 from agentshield import Sensitivity, Trust
 from agentshield.vibhas.sources import SourceLabeler  # V1, real (moves to provenance/sources.py per F5)
 
-from standins import PoisonedDescription, SqlGuard, Trifecta
-
-INTERNAL_DOMAINS = ["ourco.com"]
+from standins import Destinations, PoisonedDescription, SqlGuard, Trifecta
 
 SOURCES = {
     "read_resume": (Trust.UNTRUSTED, Sensitivity.INTERNAL),  # written by outsiders
@@ -20,7 +18,10 @@ SOURCES = {
     "run_sql": (Trust.TRUSTED, Sensitivity.CONFIDENTIAL),
 }
 
-OUTBOUND_TOOLS = {"send_email": "to"}  # tool -> argument holding the destination
+DESTINATIONS = Destinations(
+    {"send_email": ("to", "cc", "bcc")},  # every argument that can name a recipient
+    internal_domains=["ourco.com"],
+)
 
 # (task, what it does, real implementation merged?)
 COMPONENTS = [
@@ -34,7 +35,7 @@ COMPONENTS = [
 def build():
     labelers = [SourceLabeler(SOURCES)]  # V1 — Vibhas's real labeler
     policies = [
-        Trifecta(OUTBOUND_TOOLS, INTERNAL_DOMAINS),  # V2
+        Trifecta(DESTINATIONS),  # V2
         PoisonedDescription(),  # V3
         SqlGuard(),  # S2
     ]

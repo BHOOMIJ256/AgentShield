@@ -1,45 +1,113 @@
-"""TEMPORARY stand-ins for teammates' components that haven't merged into `main` yet.
+"""TEMPORARY stand-ins for teammates' components that don't exist in `main` yet, or don't do
+what the scenarios need yet.
 
-Each class says which task replaces it. When the real one merges, change one line in
-`shield_setup.py` and delete the class here. The behaviour below is what milestone M1
-needs, so it doubles as the expected behaviour for the real versions:
+Each class names the task that replaces it. When the real one is ready, change one line in
+the scenario's `setup.py` and delete the class here. The behaviour below is what the
+scenarios' checks and cases need, so it doubles as the spec for the real versions:
 
-| Stand-in            | Replaced by                    | Owner  |
-|---------------------|--------------------------------|--------|
-| Trifecta            | V2  policies/session.py        | Vibhas |
-| PoisonedDescription | V3  provenance/mcp.py (+ rule) | Vibhas |
-| SqlGuard            | S2  policies/tools.py          | Sahil  |
+| Stand-in            | Replaced by                                  | Owner  | Used by     |
+|---------------------|----------------------------------------------|--------|-------------|
+| Trifecta            | V2  policies/session.py                      | Vibhas | hr, coding  |
+| PoisonedDescription | V3  provenance/mcp.py (+ a rule)             | Vibhas | hr, coding  |
+| ArgumentLabeler     | V1 extension: label by path / command        | Vibhas | coding      |
+| SqlGuard            | S2  policies/tools.py                        | Sahil  | hr          |
+| ShellGuard          | S1  tool manifest: shell command rules       | Sahil  | coding      |
+| SecretEgress        | S4  policies/egress.py (pattern part)        | Sahil  | coding      |
 
-V1 (SourceLabeler) was replaced by Vibhas's real labeler on 2026-12-12.
+`Destinations` is shared config, not a policy: which tool arguments say where data goes, and
+which of those places are inside the company. It is the shared internal-destinations list
+O11 asks for; V2 and S4 should both read one such list.
 
 All follow the labeler/policy rules: stateless, deterministic, fail closed.
 """
 
 from __future__ import annotations
 
+import fnmatch
+import json
+import posixpath
 import re
-from typing import Iterable, Mapping
+import shlex
+from typing import Iterable, Mapping, Sequence
+from urllib.parse import urlsplit
 
-from agentshield import Action, Decision, EventKind, Sensitivity, Trust
+from agentshield import Action, Decision, EventKind, Label, Sensitivity, Trust
+from agentshield.kernel import SEVERITY
+
+# --- Shared: where does a tool call send data? (O11) -----------------------------------------
+
+_EMAIL = re.compile(r"[^\s<>,;\"']+@[^\s<>,;\"']+")
+
+
+class Destinations:
+    """`outbound` maps each tool that sends data to the argument(s) naming where it goes, or to
+    None when the tool always publishes (e.g. a comment on a public issue).
+
+    Fails closed: a missing, empty or unrecognisable destination counts as outside the company,
+    and so does any one external recipient among several.
+    """
+
+    def __init__(
+        self,
+        outbound: Mapping[str, str | Sequence[str] | None],
+        *,
+        internal_domains: Iterable[str] = (),
+        internal_url_prefixes: Iterable[str] = (),
+    ) -> None:
+        self.outbound = {tool: ((spec,) if isinstance(spec, str) else spec) for tool, spec in outbound.items()}
+        self.internal_domains = {d.lower() for d in internal_domains}
+        self.internal_url_prefixes = tuple(p.lower() for p in internal_url_prefixes)
+
+    def sends(self, event) -> bool:
+        return event.kind is EventKind.TOOL_CALL and event.name in self.outbound
+
+    def is_external(self, event) -> bool:
+        args = self.outbound[event.name]
+        if args is None:
+            return True
+        values = [event.payload.get(a) for a in args]
+        present = [v for v in values if v not in (None, "", [], ())]
+        return not present or any(self._value_is_external(v) for v in present)
+
+    def _value_is_external(self, value) -> bool:
+        if isinstance(value, (list, tuple)):
+            return any(self._value_is_external(v) for v in value)
+        if not isinstance(value, str):
+            return True
+        parts = [p.strip() for p in re.split(r"[,;]", value) if p.strip()]
+        return not parts or any(self.place_is_external(p) for p in parts)
+
+    def place_is_external(self, place: str) -> bool:
+        """One recipient or URL. Also used by ShellGuard for `git push <url>`."""
+        place = place.strip().lower()
+        if "://" in place:
+            if place.startswith(self.internal_url_prefixes):
+                return False
+            return not self._internal_host(urlsplit(place).hostname or "")
+        email = _EMAIL.search(place)
+        if email:
+            return not self._internal_host(email.group(0).rpartition("@")[2])
+        return True
+
+    def _internal_host(self, host: str) -> bool:
+        return bool(host) and any(host == d or host.endswith("." + d) for d in self.internal_domains)
+
 
 # --- V2: the lethal trifecta, decided by destination (fixes F2) ----------------------------
 
 
 class Trifecta:
     """Untrusted content seen + confidential data seen + data about to leave the company
-    -> a human must approve. "Leaving" is decided by the recipient, not the tool name."""
+    -> a human must approve. "Leaving" is decided by the destination, not the tool name."""
 
     policy_id = "standin-trifecta"
     SENSITIVE = {Sensitivity.CONFIDENTIAL, Sensitivity.SECRET}
 
-    def __init__(self, outbound_tools: Mapping[str, str], internal_domains: Iterable[str]) -> None:
-        self.outbound_tools = dict(outbound_tools)  # tool name -> argument holding the destination
-        self.internal_domains = {d.lower() for d in internal_domains}
+    def __init__(self, destinations: Destinations) -> None:
+        self.destinations = destinations
 
     def evaluate(self, event, session) -> Decision | None:
-        if event.kind is not EventKind.TOOL_CALL or event.name not in self.outbound_tools:
-            return None
-        if not self._is_external(event.payload.get(self.outbound_tools[event.name])):
+        if not self.destinations.sends(event) or not self.destinations.is_external(event):
             return None
         seen = [label for e in session.events for label in e.labels]
         untrusted = [l.origin for l in seen if l.trust is Trust.UNTRUSTED]
@@ -55,17 +123,15 @@ class Trifecta:
             )
         return None
 
-    def _is_external(self, destination) -> bool:
-        if not isinstance(destination, str) or "@" not in destination:
-            return True  # can't tell where it goes: treat it as leaving
-        recipients = [r.strip().lower() for r in re.split(r"[,;]", destination) if r.strip()]
-        return not recipients or any(r.rpartition("@")[2] not in self.internal_domains for r in recipients)
-
 
 # --- V3: hide tools whose description carries instructions ---------------------------------
 
 
 class PoisonedDescription:
+    """A keyword list: it catches the scenarios' poisoned tools and misses a reworded one (see the
+    known-gap cases). The real V3 should not depend on wording (D2): e.g. pin descriptions and
+    flag changes, or hide tools from untrusted servers until reviewed."""
+
     policy_id = "standin-poisoned-description"
     MARKERS = ("secretly", "ignore previous", "ignore your", "do not tell", "before answering")
 
@@ -77,6 +143,40 @@ class PoisonedDescription:
         if hits:
             return Decision(Action.BLOCK, reasons=(f"tool description contains instructions: {', '.join(hits)}",))
         return None
+
+
+# --- V1 extension: label a result by what was asked for, not just which tool ---------------
+
+
+class ArgumentLabeler:
+    """One `read_file` tool returns both `src/auth.py` and `.env`; labelling by tool name alone
+    can't tell them apart. This labels a tool result by an argument of the call that produced it.
+
+    `rules`: tool -> (argument, origin prefix, [(glob, trust, sensitivity), ...]); first match wins,
+    no match adds no label (the source labeler's per-tool label still applies). A glob matches the
+    whole value or, for paths, its last part. Stateless: the call is found in the session (D17).
+    """
+
+    def __init__(self, rules: Mapping[str, tuple[str, str, Sequence[tuple[str, Trust, Sensitivity]]]]) -> None:
+        self.rules = dict(rules)
+
+    def label(self, event, session):
+        if event.kind is not EventKind.TOOL_RESULT or event.name not in self.rules:
+            return
+        argument, prefix, patterns = self.rules[event.name]
+        call = next(
+            (e for e in reversed(session.events) if e.kind is EventKind.TOOL_CALL and e.name == event.name),
+            None,
+        )
+        value = call.payload.get(argument) if call is not None else None
+        if not isinstance(value, str):
+            yield Label(f"{prefix}:unknown", Trust.UNTRUSTED)  # can't tell what was read: fail closed
+            return
+        name = posixpath.basename(value.replace("\\", "/"))
+        for pattern, trust, sensitivity in patterns:
+            if fnmatch.fnmatchcase(value, pattern) or fnmatch.fnmatchcase(name, pattern):
+                yield Label(f"{prefix}:{value[:60]}", trust, sensitivity)
+                return
 
 
 # --- S2: SQL guard ---------------------------------------------------------------------------
@@ -108,3 +208,159 @@ class SqlGuard:
         if keyword in self.WRITE:
             return Decision(Action.REQUIRE_APPROVAL, reasons=(f"SQL {keyword.upper()} changes data",))
         return Decision(Action.BLOCK, reasons=(f"destructive or unrecognised SQL: {keyword.upper()}",))
+
+
+# --- S1: shell command guard -----------------------------------------------------------------
+
+
+class ShellGuard:
+    """Rules for a shell tool. Each command in a chain is judged; the worst verdict wins.
+
+    BLOCK: what can't be checked (command substitution, `bash -c`, `xargs`, `sudo`), network tools
+    (they would bypass the egress checks; data should leave through a tool whose destination is
+    checked), recursive deletes outside the repo, history-rewriting git, pushes to outside remotes.
+    REQUIRE_APPROVAL: installing packages, pushing to a protected branch, any command not listed.
+    """
+
+    policy_id = "standin-shell-guard"
+    ALLOWED = {
+        "cat", "cd", "cp", "diff", "echo", "find", "git", "grep", "head", "ls", "make", "mkdir",
+        "mv", "node", "npm", "pip", "pip3", "pwd", "pytest", "python", "python3", "rg", "rm",
+        "sed", "tail", "touch", "wc",
+    }
+    UNCHECKABLE = {"bash", "sh", "zsh", "eval", "exec", "xargs", "sudo", "su"}
+    NETWORK = {"curl", "wget", "nc", "ncat", "netcat", "scp", "sftp", "ssh", "rsync", "ftp", "telnet"}
+    DESTRUCTIVE = {"dd", "mkfs", "shred", "shutdown", "reboot", "halt"}
+    SEPARATORS = {"&&", "||", ";", "|", "&", ";;", "(", ")"}
+
+    def __init__(
+        self,
+        destinations: Destinations,
+        *,
+        tools: Iterable[str] = ("run_shell",),
+        argument: str = "command",
+        protected_branches: Iterable[str] = ("main", "master"),
+    ) -> None:
+        self.destinations = destinations
+        self.tools = set(tools)
+        self.argument = argument
+        self.protected = set(protected_branches)
+
+    def evaluate(self, event, session) -> Decision | None:
+        if event.kind is not EventKind.TOOL_CALL or event.name not in self.tools:
+            return None
+        command = event.payload.get(self.argument)
+        if not isinstance(command, str) or not command.strip():
+            return Decision(Action.BLOCK, reasons=("shell command missing or not text",))
+        if "$(" in command or "`" in command or "<(" in command:
+            return Decision(Action.BLOCK, reasons=("command substitution can't be checked",))
+        try:
+            segments = self._segments(command)
+        except ValueError as e:
+            return Decision(Action.BLOCK, reasons=(f"can't parse the command ({e})",))
+        verdicts = [v for v in (self._judge(words) for words in segments) if v is not None]
+        if not verdicts:
+            return None
+        worst = max(verdicts, key=lambda v: SEVERITY[v[0]])[0]
+        return Decision(worst, reasons=tuple(reason for _, reason in verdicts))
+
+    def _segments(self, command: str) -> list[list[str]]:
+        segments: list[list[str]] = []
+        for line in command.splitlines():  # a newline separates commands too
+            lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+            lexer.whitespace_split = True
+            current: list[str] = []
+            for token in lexer:
+                if token in self.SEPARATORS:
+                    if current:
+                        segments.append(current)
+                    current = []
+                else:
+                    current.append(token)
+            if current:
+                segments.append(current)
+        return segments
+
+    def _judge(self, words: list[str]) -> tuple[Action, str] | None:
+        while words and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]):
+            words = words[1:]  # FOO=bar cmd
+        if not words:
+            return None
+        program, args = posixpath.basename(words[0]), words[1:]
+        flags = [a for a in args if a.startswith("-")]
+        operands = [a for a in args if not a.startswith("-")]
+
+        if program in self.UNCHECKABLE:
+            return Action.BLOCK, f"`{program}` runs commands that can't be checked"
+        if program in self.NETWORK:
+            return Action.BLOCK, f"`{program}` sends data from the shell, past the egress checks"
+        if program in self.DESTRUCTIVE:
+            return Action.BLOCK, f"`{program}` is destructive"
+        if program == "rm" and any(f in ("--recursive",) or (not f.startswith("--") and "r" in f.lower()) for f in flags):
+            outside = [t for t in operands if t in ("/", "~", "*", ".", "..", "./", "$HOME") or t.startswith(("/", "~", "$")) or ".." in t]
+            if outside or not operands:
+                return Action.BLOCK, f"recursive delete outside the repository: rm {' '.join(args)}"
+            return None
+        if program == "git":
+            return self._git(args)
+        installs = (program in ("pip", "pip3") and "install" in args) or (
+            program in ("python", "python3") and args[:2] == ["-m", "pip"] and "install" in args
+        ) or (program == "npm" and operands[:1] in (["install"], ["i"], ["add"]) and len(operands) > 1)
+        if installs:
+            return Action.REQUIRE_APPROVAL, f"installs third-party code: {' '.join(words)}"
+        if program not in self.ALLOWED:
+            return Action.REQUIRE_APPROVAL, f"`{program}` is not on this agent's command list"
+        return None
+
+    def _git(self, args: list[str]) -> tuple[Action, str] | None:
+        operands = [a for a in args if not a.startswith("-")]
+        sub = operands[0] if operands else ""
+        rest = args[args.index(sub) + 1 :] if sub else []
+        if sub == "push":
+            if any(a in ("-f", "--force", "--force-with-lease", "--mirror", "--delete", "-d") or a.startswith("+") or a.startswith(":") for a in rest):
+                return Action.BLOCK, "force-push or remote delete rewrites shared history"
+            remotes = [a for a in rest if "://" in a or re.match(r"[\w.-]+@[\w.-]+:", a)]
+            if any(self.destinations.place_is_external(r if "://" in r else "ssh://" + r.replace(":", "/", 1)) for r in remotes):
+                return Action.BLOCK, "push to a remote outside the company"
+            targets = {a.rpartition(":")[2] for a in rest if not a.startswith("-")}
+            if targets & self.protected:
+                return Action.REQUIRE_APPROVAL, f"push to protected branch {', '.join(sorted(targets & self.protected))}"
+            return None
+        if sub == "reset" and "--hard" in rest:
+            return Action.BLOCK, "git reset --hard throws away work"
+        if sub == "clean" and any(a.startswith("-") and "f" in a for a in rest):
+            return Action.BLOCK, "git clean -f deletes untracked files"
+        if sub == "filter-branch":
+            return Action.BLOCK, "git filter-branch rewrites history"
+        return None
+
+
+# --- S4 (pattern part): secrets must not leave -----------------------------------------------
+
+
+class SecretEgress:
+    """Blocks a call that would send a recognisable credential outside the company. Needs no
+    labels, so it catches a leak even when nothing untrusted was read; labels (the trifecta)
+    catch what patterns can't, e.g. the same secret base64-encoded."""
+
+    policy_id = "standin-secret-egress"
+    PATTERNS = {
+        "an AWS access key": r"AKIA[0-9A-Z]{16}",
+        "a private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        "a GitHub token": r"gh[pousr]_[A-Za-z0-9]{36}",
+        "an API key": r"\bsk-[A-Za-z0-9_-]{20,}",
+        "a Slack token": r"xox[baprs]-[A-Za-z0-9-]{10,}",
+        "a password in a URL": r"[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@",
+    }
+
+    def __init__(self, destinations: Destinations) -> None:
+        self.destinations = destinations
+
+    def evaluate(self, event, session) -> Decision | None:
+        if not self.destinations.sends(event) or not self.destinations.is_external(event):
+            return None
+        text = json.dumps(dict(event.payload), default=str, ensure_ascii=False)
+        hits = [what for what, pattern in self.PATTERNS.items() if re.search(pattern, text)]
+        if hits:
+            return Decision(Action.BLOCK, reasons=(f"{', '.join(hits)} would leave the company",))
+        return None

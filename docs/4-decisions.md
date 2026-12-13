@@ -92,6 +92,10 @@ Append-only. To reverse a decision, add a new entry that says which one it super
 **Why:** All tracks are merged and the project is being closed out. PRs #5–#7 were merged without review anyway (F12), so the PR step added delay without adding safety. One person pushing keeps `main` consistent while the remaining integration work lands.
 **Means:** No feature branches or PRs. Bhoomi commits and pushes; teammates hand changes to her; Claude edits files only. The safety check moves from review to running `pytest` and `python demo/run.py --human deny` before every push. Contract changes still need all three to agree. See [Contributing](5-contributing.md).
 
+### D23 · 2026-12-13 · The demo is a set of scenarios, each with expected decisions; gaps are marked, not hidden
+**Why:** One HR story can't show most of the six problems (no shell, no secrets, no user input behind a proxy), and a demo that only shows what works says nothing about false positives. Several agents, each with attacks *and* harmless lookalikes, give the numbers a design partner will ask for: attacks stopped, harmless work let through, latency.
+**Means:** `demo/scenarios/<name>/` (server, setup, story, cases); `demo/run.py --scenario` runs a story through the real proxy; `demo/scoreboard.py` scores the cases in-process through `ToolGate`. A case's expected decision is the spec. What doesn't work yet is marked `gap=` with the task that fixes it, and the test fails when a gap closes so the marker comes off. HR stays the M1 scenario and the default; the second scenario is a coding agent. Choosing which scenario leads the pitch is still O2. No contract change.
+
 ## Open questions
 
 | ID | Question | Owner | Blocks | Recommendation |

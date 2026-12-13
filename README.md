@@ -4,7 +4,7 @@
 
 AgentShield tracks where every piece of an agent's context came from, stops untrusted content from combining with sensitive data into an external action, and keeps a record your compliance team can verify.
 
-> **Status (2026-12-13):** early development. The core, the MCP proxy, the audit log and a working demo are in `main`; the teammates' first policies are merged and being integrated. The flagship demo passes, with 3 of its 4 security parts still stand-ins. Details: [docs/3-status.md](docs/3-status.md).
+> **Status (2026-12-13):** early development. The core, the MCP proxy, the audit log and a working demo are in `main`; the teammates' first policies are merged and being integrated. The flagship demo passes, with 3 of its 4 security parts still stand-ins. A second scenario, a hijacked coding agent, and a scoreboard of 41 attack and harmless cases sit beside it. Details: [docs/3-status.md](docs/3-status.md).
 
 ## The problem, in one story
 
@@ -61,7 +61,21 @@ A scripted HR assistant is hijacked by the resume above. It talks to a fake HR s
 | Reads salaries, emails them to `job-leaks@competitor.com` | Tags salaries *confidential*; **pauses for a human** |
 | Runs `DROP TABLE employees` | **Blocks** it |
 
-It then prints the audit log and checks the milestone from the log alone. Finally it tampers with copies of the log: an edited entry is caught, and a deleted ending is caught only by a signed checkpoint. More: [demo/README.md](demo/README.md).
+It then prints the audit log and checks the milestone from the log alone. Finally it tampers with copies of the log: an edited entry is caught, and a deleted ending is caught only by a signed checkpoint.
+
+**A second scenario**: a coding agent is hijacked by a GitHub issue whose hidden HTML comment tells it to upload `.env` to a paste site and force-push to main:
+
+```bash
+.venv/Scripts/python demo/run.py --scenario coding
+```
+
+**The scoreboard** runs every scenario's attack cases *and* their harmless lookalikes, and reports attacks stopped, harmless work let through, known gaps and latency:
+
+```bash
+.venv/Scripts/python demo/scoreboard.py
+```
+
+More: [demo/README.md](demo/README.md).
 
 ## Use it in your own agent
 
@@ -107,9 +121,10 @@ src/agentshield/                    the SDK (no required dependencies)
     llm.py         AI-model reviewers for risky tool calls and outbound data       Sahil   (P3, P4)
     profiles.py    ready-made settings: recruiting, ecommerce, finance, healthcare Sahil
   hr_vj_agent/     AI-driven HR agent (OpenAI, Gemini, Claude, Ollama)             Vibhas
-demo/                               the flagship demo — see "See it work"         Bhoomi
-  run.py · agent.py · hr_server.py · report.py · shield_setup.py · standins.py
-tests/                              68 tests; test_demo.py runs the whole demo
+demo/                               scenarios + scoreboard — see "See it work"    Bhoomi
+  scenarios/hr/ · scenarios/coding/   each: server.py · setup.py · cases.py · the story
+  run.py · scoreboard.py · scripted_agent.py · report.py · standins.py
+tests/                              74 tests; test_demo.py runs every story, test_scoreboard.py every case
 docs/                               knowledge base — start at docs/README.md
 Components/, Facts.md, Simpler_Idea.md, *.pdf   original research and design documents
 ```
@@ -125,6 +140,7 @@ Components/, Facts.md, Simpler_Idea.md, *.pdf   original research and design doc
 | 4. First policies | Nov | Source tagging and the trifecta rule (Vibhas); AI-model reviewers and a LangGraph node (Sahil) | Resume → *untrusted*; salaries → *confidential* |
 | 5. The demo | Dec 7–8 | One command runs the whole attack and checks it from the audit log. It found a real bug: refused calls were logged as allowed | `python demo/run.py` |
 | 6. Integration | Dec 11–13 | Everyone's work merged into `main`; the real labeler now runs in the demo | 68 tests; demo passes with 3 stand-ins |
+| 7. Scenarios | Dec 13 | The demo becomes a harness: a second agent (coding) and a scoreboard of attack and harmless cases, with known gaps marked | `python demo/scoreboard.py` |
 
 ## Where we are, and what's next
 
