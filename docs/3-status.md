@@ -14,7 +14,7 @@
 | Problems 2, 5 | Vibhas | V1–V3 (`vibhas/`), AI-driven HR agent `hr_vj_agent` (V5) | **With his real V2 the internal email is stopped — M1 fails (F2).** Zero tests; files in the wrong folder; `hr_vj_agent` inside the SDK and bypasses the shared gate | Fix V2 by recipient, move files, add tests |
 | Problems 3, 4 | Sahil | AI-model policies (S5), LangGraph node (S6), business profiles (S7) | **No deterministic `DROP TABLE` check (F3)** — the demo blocks it only with a stand-in; LangGraph node skips results; notes and decision entry still missing | S2 (SQL check) |
 
-**Tests:** 80 passing. **Demo:** `python demo/run.py --human deny` passes all five M1 checks — with **3 stand-ins** still in use (V2, V3, S2). `--scenario coding` passes its seven checks on 5 stand-ins. **Scoreboard** (`python demo/scoreboard.py`, 41 cases): attacks stopped 21/26, harmless let through 11/15 (4 asked a human), 6 known gaps, 0 unexpected; **0 attacks stopped by real code** yet.
+**Tests:** 113 passing with the `langgraph` extra (CI installs it); 110 + 1 skipped without it. **CI:** `.github/workflows/ci.yml` runs every pre-push check (B9). **Demo:** `python demo/run.py --human deny` passes all five M1 checks — with **3 stand-ins** still in use (V2, V3, S2). `--scenario coding` passes its seven checks on 5 stand-ins. **Scoreboard** (`python demo/scoreboard.py`, 41 cases): attacks stopped 21/26, harmless let through 11/15 (4 asked a human), 6 known gaps, 0 unexpected; **0 attacks stopped by real code** yet.
 
 ## Where the code is
 
@@ -44,11 +44,12 @@ PRs #5–#7 were merged as they were: no review, no automated checks, and none o
 | B0e | Contract v0.1 additions (D15–D19) | Done | `main` · PR #1 |
 | B1 | Team review of the shared contract; freeze v0.1 | Done — merged by Vibhas 2026-12-06. Contract v0.1 is frozen; a change to `model.py`/`kernel.py` needs all three to agree | `main` |
 | B2 | MCP proxy (D14): `ToolGate`, out-of-band approvals (D20), hidden poisoned tools (D21), `agentshield-mcp-proxy`, `agentshield-approve` | Done | `main` · PR #2 |
-| B3 | Problem 1: jailbreak classifier as an advisory policy | Not started — needs an adapter that emits `USER_INPUT` (B6) | |
+| B3 | Problem 1: jailbreak classifier as an advisory policy | Done — policy + Hugging Face adapter (ProtectAI default, Prompt Guard preset), `WARN` only, 17 tests with a fake model. **Not yet run against the real model**; live use needs an adapter that emits `USER_INPUT` (B6). Notes in the track | `src/agentshield/input/` |
 | B4 | Checkpoint export + replay CLI | Not started — must reuse recorded decisions for AI-model policies (F6) | |
 | B5 | Demo agent: `python demo/run.py` runs M1 through the real proxy process and checks it from the audit log | Done. **V1 is real since 2026-12-12**; V2, V3, S2 still stand-ins (`demo/standins.py`) | `main` · `demo/scenarios/hr/` |
-| B6 | One LangGraph adapter built on `ToolGate` (calls **and** results), replacing S6 | Not started — agree with Sahil (F4) | |
+| B6 | One LangGraph adapter built on `ToolGate` (calls **and** results), replacing S6 | Done (D25). `AgentGuard` (in-process, any framework: screens user messages, wraps tools) and LangGraph `ToolNode` hooks; **trifecta fires on LangGraph** with the HR setup, `invoke` and `ainvoke`. `ToolGate` gained `user_input()` and a lock. S6 left in place until Sahil agrees to retire it (F4) | `adapters/inprocess.py`, `adapters/langgraph_hooks.py` |
 | B8 | LLM-driven agent (D24): `python demo/run.py --driver llm`; a model picks every call through the real proxy; judged by objectives from the audit log; `--trials` gives an attack success rate; offline `plan` model and an adaptive stand-in model in the tests | Done — **never run against a real model yet** (no key on the build machine). Uses Vibhas's stdlib clients in `agentshield.hr_vj_agent.llm` | `demo/llm_agent.py` |
+| B9 | CI: GitHub Actions runs the pre-push checks (tests, both stories, scoreboard, offline LLM runs) on Ubuntu 3.10/3.12 and Windows 3.12; closes F12's suggestion | Done — passes in a clean local install; first GitHub run comes with the next push | `.github/workflows/ci.yml` |
 | B7 | Scenario harness (D23): `demo/scenarios/<name>/`, HR moved in unchanged, a **coding-agent** scenario, and `demo/scoreboard.py` scoring attack + harmless cases with known gaps marked | Done. Coding uses 5 stand-ins; 3 are new (`ArgumentLabeler`, `ShellGuard`, `SecretEgress`), see F14–F17. Next: support (Problem 1, needs B6) and finance scenarios | `demo/` |
 
 ### Vibhas — Problems 2 + 5 · [track](tracks/vibhas-provenance-session.md)
@@ -93,12 +94,12 @@ What was checked: `main` after PRs #5–#7 — clean install, full test suite (6
 |---|---|---|
 | F2 | The trifecta rule decides "external" by tool name, not recipient, so the internal email is stopped. **Confirmed with the merged code.** Decide by destination using one shared internal-destinations list (O11). | Vibhas, with Sahil |
 | F3 | No deterministic `DROP TABLE` check exists. The AI-model guard can only ask for approval, and needs a real model. | Sahil (S2) |
-| F4 | The LangGraph node only sees tool calls; results must go through the shield too. Replace with one adapter on `ToolGate` (B6). | Bhoomi + Sahil |
+| F4 | The LangGraph node only sees tool calls; results must go through the shield too. **B6 is built** (`langgraph_hooks`: calls and results, on `ToolGate`). Remaining: Sahil agrees to retire `make_shield_node` (or keep it, documented as calls-only), and the README stops pointing to it. | Sahil, with Bhoomi |
 | F5 | Vibhas's code is in `src/agentshield/vibhas/` (no `__init__.py`) instead of `provenance/` and `policies/session.py`; **0 tests** for V1–V3 and V5. | Vibhas |
 | F6 | Replay can't re-ask an AI model and expect the same answer; replay must reuse the recorded decision. Needs a decision entry. | Sahil + Bhoomi |
 | F7 | No decision entry for the AI-model policies; `sahil_knowledge.md` still at the repo root instead of his track doc. | Sahil |
 | F10 | `hr_vj_agent` is an example agent inside the SDK package; it has its own approval prompt in the agent's process (against D20) and bypasses `ToolGate`, so it misses hidden tools and refusal records; uses V2 (F2); no tests. Proposal: move to `demo/llm_agent/`, call tools through `ToolGate`, use the scenarios' `setup.py` (B7). | Vibhas, with Bhoomi |
-| F12 | PRs #5–#7 were merged without review or any automated check, which is how F2 reached `main`. Now that we commit to `main` directly (D22), **the tests and the demo run before every push**; consider a GitHub Actions check that runs both. | Bhoomi |
+| F12 | PRs #5–#7 were merged without review or any automated check, which is how F2 reached `main`. Now that we commit to `main` directly (D22), **the tests and the demo run before every push**; since 2026-12-13 GitHub Actions runs them too (B9). A failing check after a push still has to be fixed by hand. | Bhoomi |
 | F13 | Nothing real hides poisoned tools: `MCPLabeler` labels descriptions but no policy votes `BLOCK` on them. Decide: Vibhas adds a description rule, or the demo's stand-in becomes a real policy. The stand-in is a keyword list and misses a reworded description (scoreboard gap), so the real rule shouldn't depend on wording (D2). | Vibhas |
 | F14 | **Found by the scoreboard (2026-12-13).** "External" must cover **every** argument that names a destination: an external address in `cc` and look-alike domains (`ourco.com.mail-relay.io`) are now cases, and URLs count too. The stand-in reads one shared `Destinations` config (O11); the real V2 should too. Extends F2. | Vibhas, with Sahil |
 | F15 | Labelling by tool name is too coarse for a coding agent: one `read_file` returns both `src/auth.py` and `.env`. Results need labels by **argument** (path, command); `cat .env` through the shell too. Stand-in: `ArgumentLabeler`, stateless, finds the call in the session (D17). Proposed as a V1 extension. | Vibhas |
@@ -139,7 +140,7 @@ From M1 on, measure latency (p50/p99) and false-positive rate against AgentDojo 
 |---|---|---|---|
 | B-1 | Vibhas | V4: tag outbound calls whose arguments contain text from untrusted or confidential results. | Outbound email carries the salary table's label |
 | B-2 | Sahil | S4: deterministic egress check reading V4's labels; run S5 once against a real model and record results. | Salary text to an outside address stopped without the model |
-| B-3 | Bhoomi + Sahil | B6: one LangGraph adapter on `ToolGate` (calls and results), replacing S6 (F4); then B3 on top of it. | Trifecta fires on LangGraph too |
+| B-3 | Bhoomi + Sahil | ~~B6~~ done 2026-12-13 (trifecta fires on LangGraph; B3 runs on it). Left: retire S6 (F4); a support scenario that uses the in-process adapter so Problem 1 joins the scoreboard. | S6 retired or documented; support scenario in the scoreboard |
 | B-4 | Bhoomi | B4: checkpoint export + replay CLI (needs F6 decided). | Replay of the demo log reproduces every decision |
 | B-5 | Sahil | S1 manifest, S3 circuit breaker. | With tests, in the demo where relevant |
 
@@ -154,7 +155,7 @@ From M1 on, measure latency (p50/p99) and false-positive rate against AgentDojo 
 | V2 fix (F2, A1) | M1; real V2 in the demo; `hr_vj_agent` behaving correctly | Vibhas |
 | S2 (F3, A3) | M1; real `DROP TABLE` protection | Sahil |
 | Shared internal-destinations list (O11) | V2 fix, S4 | Vibhas + Sahil |
-| Decision on the LangGraph node (F4) | B6, B3 | Bhoomi + Sahil |
+| Decision on retiring the old LangGraph node (F4) | Removing duplicate LangGraph code | Bhoomi + Sahil |
 
 ## Done log
 
@@ -162,6 +163,8 @@ Newest first. One line per merged PR or significant commit.
 
 | Date | What | Who | Ref |
 |---|---|---|---|
+| 2026-12-13 | In-process adapter and LangGraph hooks (B6, D25); CI installs the `langgraph` extra | Bhoomi | `main` |
+| 2026-12-13 | CI workflow (B9); Problem 1 input classifier policy (B3) | Bhoomi | `main` |
 | 2026-12-13 | LLM-driven agent (B8, D24): `demo/run.py --driver llm`, objectives per scenario, trials and attack success rate | Bhoomi | `main` |
 | 2026-12-13 | Scenario harness (B7, D23): HR moved to `demo/scenarios/hr/`; coding-agent scenario; `demo/scoreboard.py` with 41 cases; findings F14–F17 | Bhoomi | `main` |
 | 2026-12-13 | README rewritten; docs and `CLAUDE.md` switched to committing on `main` with Bhoomi pushing (D22); empty `Components/Malicious_User_Input.md` removed | Bhoomi | `main` |

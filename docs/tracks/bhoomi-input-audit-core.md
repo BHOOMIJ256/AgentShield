@@ -19,7 +19,7 @@ Three jobs:
 | B0 | Shared types, kernel, audit core, knowledge base, contract v0.1 additions | ✅ Done / in review | — |
 | **B1** | **Contract review; freeze v0.1** | Vibhas and Sahil have approved the `foundation` PR | Their review |
 | **B2** | **MCP proxy** (D14) | Real tool calls, results and tool descriptions become `Event`s; `enforced_action` is applied; `REQUIRE_APPROVAL` pauses for a human | Contract v0.1 |
-| B3 | Problem 1: classifier as an advisory policy | Prompt Guard / LLM Guard result appears in the decision reasons; votes `WARN` only | Contract v0.1 (`USER_INPUT`) |
+| B3 | Problem 1: classifier as an advisory policy (built; see below) | Prompt Guard / LLM Guard result appears in the decision reasons; votes `WARN` only | Contract v0.1 (`USER_INPUT`) |
 | B4 | Audit remainder: checkpoint export + replay CLI | A recorded session can be re-run through current policies and the decisions compared | O6 |
 | B5 | Demo agent | Runs the flagship scenario and `DROP TABLE` end to end | B2, V1, V2, S1, S2 |
 | B8 | LLM-driven agent (D24) | A real model runs each scenario through the proxy; attack success rate over trials | B7 |
@@ -67,6 +67,19 @@ The LangGraph adapter comes second: wrap the tool node, and use LangGraph's `int
 - A policy that runs on `USER_INPUT` events, calls Prompt Guard or LLM Guard, and votes `WARN` with the classifier's score in the reason. Never `BLOCK` (decision D3).
 - Heavy model dependency → optional extra `[input]`.
 - Keep notes on which classifier was chosen, and why, in this track.
+
+**Built (2026-12-13):** `src/agentshield/input/` — `InputClassifierPolicy` takes any `text -> score in [0, 1]` function, so the decision logic is deterministic and tested without a model; `hf_classifier(model)` wraps a Hugging Face text-classification model, imported only when called (extra `[input]`: transformers + torch).
+
+| | Choice | Why |
+|---|---|---|
+| Default model | `protectai/deberta-v3-base-prompt-injection-v2` (`PROTECTAI`) | The model LLM Guard's `PromptInjection` scanner uses; Apache-2.0 and **not gated**, so `pip install` is all it takes. Using it directly avoids LLM Guard's large dependency tree |
+| Preset | `meta-llama/Llama-Prompt-Guard-2-86M` (`PROMPT_GUARD`) | Small and fast, but gated: accept Meta's licence on Hugging Face and log in first |
+| Score | 1 − P(benign label) | Works whatever the model calls its attack labels (`INJECTION`, `JAILBREAK`, `LABEL_1`) |
+| Long input | Split into ~2000-character windows, highest score wins | These models read ~512 tokens; an attack must not hide at the end |
+| Threshold | 0.9 by default | Advisory signal; tune it on shadow-mode data |
+| Failures | Classifier error, invalid score or non-text input → `WARN` "not screened" | Fail closed within D3's cap: never `BLOCK` |
+
+**Not done yet:** run against the real model (needs the multi-GB `[input]` install). Live wiring exists since B6: `AgentGuard.user_message()` or LangGraph's `input_node`. Problem 1 cases join the scoreboard with the support scenario.
 
 ## B4 — finishing Problem 6
 

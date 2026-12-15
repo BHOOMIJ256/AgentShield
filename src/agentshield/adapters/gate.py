@@ -1,13 +1,17 @@
 """Transport-independent enforcement for tool-using agents.
 
-An adapter (the MCP proxy, later LangGraph) reports what it sees — tool listings,
-calls, results — and the gate turns each into an Event, runs it through the Shield,
-and tells the adapter whether to go ahead. Decisions that require approval wait
-for a human.
+An adapter (the MCP proxy, the in-process `AgentGuard`, LangGraph hooks) reports what it
+sees — user messages, tool listings, calls, results — and the gate turns each into an
+Event, runs it through the Shield, and tells the adapter whether to go ahead. Decisions
+that require approval wait for a human.
+
+Checks are serialised with a lock, so tools running in parallel threads can't interleave
+the session history. The lock isn't held while waiting for a human.
 """
 
 from __future__ import annotations
 
+import threading
 import uuid
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -42,6 +46,15 @@ class ToolGate:
         self.session_id = session_id or uuid.uuid4().hex
         self.hidden: set[str] = set()
         self.terminated: str | None = None
+        self._lock = threading.Lock()
+
+    async def user_input(self, text: str) -> Outcome:
+        """Check the user's message before the agent acts on it (Problem 1). Starts a new turn.
+        Only adapters that see the user's message can call this; an MCP proxy can't."""
+        event, decision = self._check(EventKind.USER_INPUT, "user", {"text": text})
+        if self.terminated:
+            return self._refuse(event, f"AgentShield ended this session: {self.terminated}")
+        return await self._apply(event, decision, "message")
 
     def describe_tool(self, name: str, description: str | None, input_schema: Mapping[str, Any]) -> bool:
         """Check a tool description before the agent sees it. Returns False if the tool must be hidden."""
@@ -67,8 +80,9 @@ class ToolGate:
         return await self._apply(event, decision, "result")
 
     def _check(self, kind: EventKind, name: str, payload: dict[str, Any]) -> tuple[Event, Decision]:
-        decision = self.shield.check(Event(kind, self.session_id, self.agent_id, name, payload))
-        labeled_event, _ = self.shield.session(self.session_id).history[-1]
+        with self._lock:  # check and read back atomically: the labeled event is the last one in history
+            decision = self.shield.check(Event(kind, self.session_id, self.agent_id, name, payload))
+            labeled_event, _ = self.shield.session(self.session_id).history[-1]
         return labeled_event, decision
 
     async def _apply(self, event: Event, decision: Decision, what: str) -> Outcome:

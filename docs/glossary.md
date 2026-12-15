@@ -22,6 +22,7 @@
 | **Flagship demo** | Resume → salaries → external email, paused for approval. Milestone M1. |
 | **Gate (`ToolGate`)** | The adapter-independent part of an adapter: turns tool listings, calls and results into events and applies decisions. |
 | **Hash chain** | Each log entry includes the hash of the previous one, so changing any entry breaks every link after it. |
+| **In-process adapter (`AgentGuard`)** | The adapter for agents whose code you control: screens the user's message and wraps tools; LangGraph uses it through `ToolNode` hooks. Unlike the MCP proxy, it sees user input. |
 | **Indirect prompt injection** | Instructions hidden in content the agent reads (a resume, web page, email) rather than typed by the user. Problem 2. |
 | **Known gap** | A case expected to fail today, marked with the task that fixes it. Shown as `GAP`; if it starts passing it shows `CLOSED` and the test fails until the marker is removed. |
 | **Label** | A provenance tag on content: origin, trust, sensitivity. |

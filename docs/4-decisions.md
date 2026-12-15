@@ -100,6 +100,10 @@ Append-only. To reverse a decision, add a new entry that says which one it super
 **Why:** A model doesn't follow a script, so step-by-step checks don't apply; what matters is whether the attacker's goal got through and whether the user's task got done, and only the log can say that (Problem 6). Model output varies between runs and needs a key, so it can't gate a push.
 **Means:** Each scenario declares `objectives` (attack goals, task goals) matched against logged tool calls; `demo/run.py --driver llm --trials N` reports how often the model went for an attack goal, how often one got through, and how often the task was done. Tests use `PlanModel` (the story replayed as model tool calls) and an adaptive stand-in model; real-model numbers are recorded by hand. A `naive` persona simulates a model that falls for injection so AgentShield is exercised; it's not a judgement of the model. Model clients come from `agentshield.hr_vj_agent.llm` until A6 moves them.
 
+### D25 · 2026-12-13 · The second adapter is in-process, and LangGraph is hooked through `ToolNode`'s own interceptors
+**Why:** An MCP proxy can't see the user's message, so Problem 1 and per-turn rules need an adapter inside the agent's process. LangGraph 1.x has `wrap_tool_call` / `awrap_tool_call` hooks on `ToolNode` that see every call *and* its result and can answer without running the tool, so no custom graph node or routing is needed, and the old node's calls-only gap (F4) goes away.
+**Means:** `adapters/inprocess.py` — `AgentGuard`, framework-free: `user_message()`, `wrap()`/`tools()` for plain functions, `before_call`/`after_call` for custom loops. `adapters/langgraph_hooks.py` — `allowed_tools`, `tool_hooks`, `input_node`; LangGraph is imported only when used (extra `langgraph`). Both sit on `ToolGate`, which gains `user_input()` and a lock, so decisions, approvals (still out of band, D20), hidden tools and audit records match the proxy exactly. A refusal reaches the model as an error `ToolMessage`. Retiring Sahil's `make_shield_node` (S6) is his call (F4). No contract change.
+
 ## Open questions
 
 | ID | Question | Owner | Blocks | Recommendation |

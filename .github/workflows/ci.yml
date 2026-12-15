@@ -1,0 +1,59 @@
+# Runs the pre-push checks (docs/5-contributing.md) on every push and pull request to main.
+# Nothing here needs a secret: the LLM-driven runs use the offline `plan` model.
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.10" }  # the oldest Python we support (pyproject.toml)
+          - { os: ubuntu-latest, python: "3.12" }
+          - { os: windows-latest, python: "3.12" }  # where the team works
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Install
+        run: python -m pip install -e ".[dev,langgraph]"  # langgraph: tests/test_langgraph_hooks.py skips without it
+
+      - name: Tests
+        run: python -m pytest -q
+
+      - name: "Demo: HR story, milestone M1 (required before every push)"
+        run: python demo/run.py --human deny
+
+      - name: "Demo: coding story"
+        run: python demo/run.py --scenario coding --human deny
+
+      - name: Scoreboard (attack and harmless cases)
+        run: python demo/scoreboard.py
+
+      - name: "LLM-driven agent, offline plan model"
+        run: |
+          python demo/run.py --driver llm --provider plan --human deny
+          python demo/run.py --scenario coding --driver llm --provider plan --human deny

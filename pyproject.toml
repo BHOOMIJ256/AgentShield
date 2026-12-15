@@ -13,6 +13,8 @@ dependencies = []
 [project.optional-dependencies]
 signing = ["cryptography>=42"]
 mcp = ["mcp>=2.3"]
+langgraph = ["langgraph>=1.0", "anyio>=4"]  # agentshield.adapters.langgraph_hooks
+input = ["transformers>=4.40", "torch>=2.2"]  # Problem 1 classifier (agentshield.input.hf_classifier)
 dev = ["pytest>=8", "cryptography>=42", "mcp>=2.3"]
 
 [project.scripts]
