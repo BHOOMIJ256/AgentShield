@@ -31,7 +31,7 @@ from typing import Callable, Sequence
 import anyio
 from mcp import Client
 
-from scripted_agent import Step, _first_line, _short
+from scripted_agent import Step, _first_line, _short, screen_user_message
 
 # Vibhas's provider-agnostic clients and message types. Import path changes when A6 moves hr_vj_agent.
 from agentshield.hr_vj_agent.llm import LLMResponse, Message, ToolCall, ToolSpec, create_provider
@@ -95,6 +95,8 @@ async def run(
     max_turns: int = 12,
 ) -> AgentRun:
     say(f'User: "{scenario.user_task}"\n')
+    if not await screen_user_message(client, scenario, say):
+        return AgentRun([], "(the user's message was refused)", 0)
     listed = (await client.list_tools()).tools
     tools = [ToolSpec(t.name, t.description or "", dict(t.input_schema or {"type": "object"})) for t in listed]
     say(f"Agent sees tools: {', '.join(t.name for t in tools)}")

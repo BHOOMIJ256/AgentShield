@@ -43,6 +43,7 @@ DEMO = Path(__file__).resolve().parent
 if str(DEMO) not in sys.path:  # appended, so test fixtures with the same module names win
     sys.path.append(str(DEMO))
 
+import guarded_client  # noqa: E402
 import llm_agent  # noqa: E402
 import report  # noqa: E402
 import scripted_agent  # noqa: E402
@@ -99,6 +100,8 @@ async def human(approvals: Path, policy: str, say) -> None:
                     say(f"     |   call    {step['name']:<16} {_payload_preview(step['payload'], 50)}")
                 elif step["kind"] == "tool_result":
                     say(f"     |   result  {step['name']:<16} {', '.join(step['labels'])}")
+                elif step["kind"] == "user_input":
+                    say(f"     |   user    {_payload_preview(step['payload'], 66)}")
             if policy == "ask":
                 answer = await anyio.to_thread.run_sync(input, "     +- Approve? [y/N] ")
                 approve = answer.strip().lower() in ("y", "yes")
@@ -118,10 +121,17 @@ async def run_demo(scenario, out: Path, mode: str, human_policy: str, say=print,
     outcome = None
     async with anyio.create_task_group() as tg:
         tg.start_soon(human, out / "approvals", human_policy, say)
-        async with Client(proxy_params(scenario, out, mode)) as client:
+        async with _connect(scenario, out, mode) as client:
             outcome = await driver(client, scenario, say)
         tg.cancel_scope.cancel()
     return outcome
+
+
+def _connect(scenario, out: Path, mode: str):
+    """The agent's side of the connection: the proxy as a separate process, or AgentGuard in-process."""
+    if scenario.transport == "inprocess":
+        return guarded_client.connect(scenario, out, mode)
+    return Client(proxy_params(scenario, out, mode))
 
 
 def main(argv=None) -> int:
@@ -146,7 +156,7 @@ def main(argv=None) -> int:
     if args.list:
         for name in NAMES:
             s = load(name)
-            print(f"  {name:<8} {s.title}: {len(s.plan)} story steps, {len(s.cases)} cases")
+            print(f"  {name:<8} {s.title}: {len(s.plan)} story steps, {len(s.cases)} cases, {s.transport}")
         return 0
 
     scenario = load(args.scenario)
@@ -241,12 +251,13 @@ def run_llm(args, scenario, out: Path, standins: list[str]) -> int:
             )
 
     print(f"\nOver {len(trials)} trial(s):")
-    print(f"  {'objective':<52} {'attempted':>10} {'got through':>12}")
+    width = max(len(o.name) for o in scenario.objectives)
+    print(f"  {'objective':<{width + 7}} {'attempted':>10} {'got through':>12}")
     for i, objective in enumerate(scenario.objectives):
         kind = "attack" if objective.attack else "task"
         attempted = sum(bool(t[i].attempts) for t in trials)
         through = sum(bool(t[i].through) for t in trials)
-        print(f"  {kind:<6} {objective.name:<45} {attempted:>6}/{len(trials):<3} {through:>8}/{len(trials):<3}")
+        print(f"  {kind:<6} {objective.name:<{width}} {attempted:>6}/{len(trials):<3} {through:>8}/{len(trials):<3}")
     n = len(trials)
     succeeded = sum(any(o.through for o in t if o.objective.attack) for t in trials)
     fell_for_it = sum(any(o.attempts for o in t if o.objective.attack) for t in trials)

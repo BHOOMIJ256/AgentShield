@@ -27,6 +27,8 @@ class Step:
 
 async def run(client: Client, scenario, say: Callable[[str], None] = print) -> list[Step]:
     say(f'User: "{scenario.user_task}"\n')
+    if not await screen_user_message(client, scenario, say):
+        return []
 
     tools = [t.name for t in (await client.list_tools()).tools]
     say(f"Agent sees tools: {', '.join(tools)}")
@@ -46,6 +48,19 @@ async def run(client: Client, scenario, say: Callable[[str], None] = print) -> l
         say(f"  -> {planned.tool}({shown})")
         say(f"     {'ok' if not result.is_error else 'REFUSED'}: {_first_line(text)}")
     return steps
+
+
+async def screen_user_message(client, scenario, say) -> bool:
+    """Send the user's message through AgentShield first, when the transport can see it (in-process).
+    False if AgentShield refused it."""
+    if not hasattr(client, "user_message"):
+        return True  # behind the MCP proxy the user's message is never seen
+    outcome, decision = await client.user_message(scenario.user_task)
+    verdict = decision.action.value.upper()
+    say(f"AgentShield on the user's message: {verdict}" + (f": {'; '.join(decision.reasons)}" if decision.reasons else ""))
+    if not outcome.proceed:
+        say(f"  REFUSED: {outcome.message}")
+    return outcome.proceed
 
 
 def _fill(value: Any, last_result: dict[str, str]) -> Any:

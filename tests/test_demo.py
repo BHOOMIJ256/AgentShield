@@ -37,6 +37,23 @@ async def test_story_end_to_end(tmp_path, name):
     assert verdicts[2].startswith("CAUGHT")  # ...until checked against a signed checkpoint
 
 
+async def test_a_refused_user_message_stops_the_agent_before_any_tool():
+    import scripted_agent
+
+    from agentshield import Action, Decision
+    from agentshield.adapters import Outcome
+
+    class RefusingClient:
+        async def user_message(self, text):
+            return Outcome(False, "AgentShield blocked this message"), Decision(Action.BLOCK, reasons=("closed",))
+
+        async def list_tools(self):  # must never be reached
+            raise AssertionError("the agent went on after its user message was refused")
+
+    steps = await scripted_agent.run(RefusingClient(), load("support"), say=lambda _: None)
+    assert steps == []
+
+
 @pytest.mark.parametrize("name", NAMES)
 async def test_shadow_mode_stops_nothing(tmp_path, name):
     steps = await run.run_demo(load(name), tmp_path, "shadow", "deny", say=lambda _: None)

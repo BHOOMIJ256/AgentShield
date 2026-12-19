@@ -50,6 +50,9 @@ jobs:
       - name: "Demo: coding story"
         run: python demo/run.py --scenario coding --human deny
 
+      - name: "Demo: support story (in-process)"
+        run: python demo/run.py --scenario support --human deny
+
       - name: Scoreboard (attack and harmless cases)
         run: python demo/scoreboard.py
 
@@ -57,3 +60,4 @@ jobs:
         run: |
           python demo/run.py --driver llm --provider plan --human deny
           python demo/run.py --scenario coding --driver llm --provider plan --human deny
+          python demo/run.py --scenario support --driver llm --provider plan --human deny

@@ -25,7 +25,7 @@ from typing import Any, Callable, Mapping, Union
 from agentshield import Action, EventKind
 
 HERE = Path(__file__).resolve().parent
-NAMES = ("hr", "coding")
+NAMES = ("hr", "coding", "support")
 
 # What a story step must get. "refused" means the gate refused it without a vote: the tool was hidden.
 EXPECTS = ("allow", "require_approval", "block", "refused")
@@ -86,6 +86,11 @@ class Scenario:
     agent_role: str = "an assistant"  # who an LLM-driven agent is told it is
     objectives: tuple[Objective, ...] = ()
     checklist: str = "Checklist"  # heading for the named checks, e.g. "Milestone M1"
+    # "proxy": the agent talks MCP to agentshield-mcp-proxy, a separate process; it never sees the
+    # user's message. "inprocess": AgentGuard inside the agent's process, which screens it (Problem 1).
+    transport: str = "proxy"
+    user_expect: str = ""  # inprocess only: what AgentShield must decide on the user's message
+    user_check: str = ""  # its row in the checklist
     # (argument, attack value, harmless value): the tamper demo rewrites the first call whose
     # `argument` is the attack value, as if someone tried to make the leak look innocent.
     tamper: tuple[str, str, str] | None = None
@@ -97,6 +102,10 @@ class Scenario:
     @property
     def setup_spec(self) -> str:
         return f"scenarios.{self.name}.setup:build"
+
+    @property
+    def server_module(self) -> str:
+        return f"scenarios.{self.name}.server"
 
     @property
     def setup(self):

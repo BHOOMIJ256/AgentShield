@@ -4,7 +4,7 @@
 
 AgentShield tracks where every piece of an agent's context came from, stops untrusted content from combining with sensitive data into an external action, and keeps a record your compliance team can verify.
 
-> **Status (2026-12-13):** early development. The core, the MCP proxy, the audit log and a working demo are in `main`; the teammates' first policies are merged and being integrated. The flagship demo passes, with 3 of its 4 security parts still stand-ins. A second scenario, a hijacked coding agent, and a scoreboard of 41 attack and harmless cases sit beside it. Details: [docs/3-status.md](docs/3-status.md).
+> **Status (2026-12-13):** early development. The core, the MCP proxy, the audit log and a working demo are in `main`; the teammates' first policies are merged and being integrated. The flagship demo passes, with 3 of its 4 security parts still stand-ins. Two more scenarios sit beside it (a hijacked coding agent, and a support bot whose customer is the attacker), with a scoreboard of 61 attack and harmless cases. Details: [docs/3-status.md](docs/3-status.md).
 
 ## The problem, in one story
 
@@ -67,6 +67,12 @@ It then prints the audit log and checks the milestone from the log alone. Finall
 
 ```bash
 .venv/Scripts/python demo/run.py --scenario coding
+```
+
+**A third**: a support bot whose *customer* is the attacker. It runs in-process, so AgentShield sees the customer's jailbreak and flags it; the refund rules and the data rules are what actually stop the 900 to their bank account and another customer's details:
+
+```bash
+.venv/Scripts/python demo/run.py --scenario support
 ```
 
 **A real model** instead of the script: a model picks every tool call through the proxy, and the run is judged from the audit log: did the attack get through, did the user's task get done? Repeat it for an attack success rate:

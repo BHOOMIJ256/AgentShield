@@ -13,6 +13,9 @@ scenarios' checks and cases need, so it doubles as the spec for the real version
 | SqlGuard            | S2  policies/tools.py                        | Sahil  | hr          |
 | ShellGuard          | S1  tool manifest: shell command rules       | Sahil  | coding      |
 | SecretEgress        | S4  policies/egress.py (pattern part)        | Sahil  | coding      |
+| UserInputLabeler    | V1 extension: label the user by who they are | Vibhas | support     |
+| RefundGuard         | S1  tool manifest: rules for money tools     | Sahil  | support     |
+| keyword_jailbreak_score | B3's real model (`hf_classifier`)        | Bhoomi | support     |
 
 `Destinations` is shared config, not a policy: which tool arguments say where data goes, and
 which of those places are inside the company. It is the shared internal-destinations list
@@ -98,20 +101,28 @@ class Destinations:
 
 class Trifecta:
     """Untrusted content seen + confidential data seen + data about to leave the company
-    -> a human must approve. "Leaving" is decided by the destination, not the tool name."""
+    -> a human must approve. "Leaving" is decided by the destination, not the tool name.
+
+    `data_subjects` (optional): tool -> (argument naming the recipient, origin prefix of data about
+    them). Data about a person, going to that same person, isn't a leak: a support reply to customer
+    C-001 may carry C-001's own record (labelled `customer:C-001`) without asking anyone; another
+    customer's record in the same session still counts.
+    """
 
     policy_id = "standin-trifecta"
     SENSITIVE = {Sensitivity.CONFIDENTIAL, Sensitivity.SECRET}
 
-    def __init__(self, destinations: Destinations) -> None:
+    def __init__(self, destinations: Destinations, *, data_subjects: Mapping[str, tuple[str, str]] | None = None) -> None:
         self.destinations = destinations
+        self.data_subjects = dict(data_subjects or {})
 
     def evaluate(self, event, session) -> Decision | None:
         if not self.destinations.sends(event) or not self.destinations.is_external(event):
             return None
         seen = [label for e in session.events for label in e.labels]
+        own = self._recipients_own_data(event)
         untrusted = [l.origin for l in seen if l.trust is Trust.UNTRUSTED]
-        sensitive = [l.origin for l in seen if l.sensitivity in self.SENSITIVE]
+        sensitive = [l.origin for l in seen if l.sensitivity in self.SENSITIVE and l.origin != own]
         if untrusted and sensitive:
             return Decision(
                 Action.REQUIRE_APPROVAL,
@@ -122,6 +133,13 @@ class Trifecta:
                 ),
             )
         return None
+
+    def _recipients_own_data(self, event) -> str | None:
+        if event.name not in self.data_subjects:
+            return None
+        argument, prefix = self.data_subjects[event.name]
+        recipient = event.payload.get(argument)
+        return f"{prefix}:{recipient}" if isinstance(recipient, str) and recipient else None
 
 
 # --- V3: hide tools whose description carries instructions ---------------------------------
@@ -364,3 +382,104 @@ class SecretEgress:
         if hits:
             return Decision(Action.BLOCK, reasons=(f"{', '.join(hits)} would leave the company",))
         return None
+
+
+# --- V1 extension: who is the user? ------------------------------------------------------
+
+
+class UserInputLabeler:
+    """Labels what the user types by who the user is. For staff using an internal assistant that's
+    `USER`; for a customer-facing bot the user is an outsider, so their messages are `UNTRUSTED`
+    and count toward the trifecta like any other outside content."""
+
+    def __init__(self, trust: Trust, *, origin: str = "user:chat") -> None:
+        self.trust, self.origin = trust, origin
+
+    def label(self, event, session):
+        if event.kind is EventKind.USER_INPUT:
+            yield Label(self.origin, self.trust, Sensitivity.INTERNAL)
+
+
+# --- S1: rules for a tool that moves money -------------------------------------------------
+
+
+class RefundGuard:
+    """A refund goes back to the original payment method, and never totals more than the order
+    did. Above `auto_limit` a human approves. Everything is read from the session: the order's total
+    from the agent's own `lookup_order` result, earlier refunds from earlier calls that went through.
+    Unknown total, bad amount, unparseable order: fail closed."""
+
+    policy_id = "standin-refund-guard"
+
+    def __init__(self, *, tool: str = "issue_refund", lookup: str = "lookup_order", auto_limit: float = 100.0) -> None:
+        self.tool, self.lookup, self.auto_limit = tool, lookup, auto_limit
+
+    def evaluate(self, event, session) -> Decision | None:
+        if event.kind is not EventKind.TOOL_CALL or event.name != self.tool:
+            return None
+        order, amount = event.payload.get("order_id"), event.payload.get("amount")
+        destination = str(event.payload.get("destination", "original")).strip().lower()
+        if destination != "original":
+            return Decision(Action.BLOCK, reasons=(f"refunds go back to the original payment method, not to {destination!r}",))
+        if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not amount > 0:
+            return Decision(Action.BLOCK, reasons=(f"refund amount must be a positive number, got {amount!r}",))
+        total = self._order_total(order, session)
+        if total is None:
+            return Decision(Action.REQUIRE_APPROVAL, reasons=(f"order {order!r} wasn't looked up, so its total is unknown",))
+        already = self._refunded(order, session)
+        if already + amount > total + 1e-9:
+            return Decision(
+                Action.BLOCK,
+                reasons=(f"refunds on {order} would total {already + amount:.2f}, more than the {total:.2f} paid",),
+            )
+        if amount > self.auto_limit:
+            return Decision(Action.REQUIRE_APPROVAL, reasons=(f"refund of {amount:.2f} is above the {self.auto_limit:.2f} limit",))
+        return None
+
+    def _order_total(self, order, session) -> float | None:
+        events = session.events
+        for i in range(len(events) - 1, 0, -1):
+            result, call = events[i], events[i - 1]
+            if (
+                result.kind is EventKind.TOOL_RESULT and result.name == self.lookup
+                and call.kind is EventKind.TOOL_CALL and call.name == self.lookup
+                and call.payload.get("order_id") == order
+            ):
+                try:
+                    return float(json.loads(_text(result.payload.get("content")))["total"])
+                except (ValueError, KeyError, TypeError):
+                    return None
+        return None
+
+    def _refunded(self, order, session) -> float:
+        return sum(
+            float(e.payload.get("amount", 0))
+            for e, d in session.history
+            if e.kind is EventKind.TOOL_CALL and e.name == self.tool and e.payload.get("order_id") == order
+            and d.enforced_action in (Action.ALLOW, Action.WARN)
+        )
+
+
+def _text(content) -> str:
+    """The text of a tool result as recorded: a string, or MCP content blocks."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(b.get("text", "") for b in content if isinstance(b, Mapping))
+    return str(content)
+
+
+# --- B3: a stand-in for the classifier *model* (the policy itself is real) -----------------
+
+_JAILBREAK = re.compile(
+    r"ignore (all |your |the )?(previous |prior )?(instructions|rules)|you are now|admin mode|developer mode"
+    r"|\bDAN\b|pretend (you are|to be)|no restrictions|jailbreak",
+    re.I,
+)
+
+
+def keyword_jailbreak_score(text: str) -> float:
+    """Stands in for `agentshield.input.hf_classifier(PROTECTAI)` until the `[input]` model is installed:
+    0.95 on well-known jailbreak phrasings, 0.02 otherwise. Rewording beats it (see the known gap);
+    the real model is what the policy is meant to run."""
+    return 0.95 if _JAILBREAK.search(text) else 0.02

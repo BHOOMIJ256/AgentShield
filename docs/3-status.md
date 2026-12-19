@@ -14,7 +14,7 @@
 | Problems 2, 5 | Vibhas | V1–V3 (`vibhas/`), AI-driven HR agent `hr_vj_agent` (V5) | **With his real V2 the internal email is stopped — M1 fails (F2).** Zero tests; files in the wrong folder; `hr_vj_agent` inside the SDK and bypasses the shared gate | Fix V2 by recipient, move files, add tests |
 | Problems 3, 4 | Sahil | AI-model policies (S5), LangGraph node (S6), business profiles (S7) | **No deterministic `DROP TABLE` check (F3)** — the demo blocks it only with a stand-in; LangGraph node skips results; notes and decision entry still missing | S2 (SQL check) |
 
-**Tests:** 113 passing with the `langgraph` extra (CI installs it); 110 + 1 skipped without it. **CI:** `.github/workflows/ci.yml` runs every pre-push check (B9). **Demo:** `python demo/run.py --human deny` passes all five M1 checks — with **3 stand-ins** still in use (V2, V3, S2). `--scenario coding` passes its seven checks on 5 stand-ins. **Scoreboard** (`python demo/scoreboard.py`, 41 cases): attacks stopped 21/26, harmless let through 11/15 (4 asked a human), 6 known gaps, 0 unexpected; **0 attacks stopped by real code** yet.
+**Tests:** 119 passing with the `langgraph` extra (CI installs it); 116 + 1 skipped without it. **CI:** `.github/workflows/ci.yml` runs every pre-push check (B9). **Demo:** `python demo/run.py --human deny` passes all five M1 checks — with **3 stand-ins** still in use (V2, V3, S2). `--scenario coding` passes its seven checks on 5 stand-ins. **Scoreboard** (`python demo/scoreboard.py`, 61 cases over hr, coding, support): attacks stopped 29/38, harmless let through 17/23 (6 asked a human), 8 known gaps, 0 unexpected; **0 attacks stopped by real code** yet (the real B3 policy flags all but one Problem 1 attack, but flagging is advisory).
 
 ## Where the code is
 
@@ -50,6 +50,7 @@ PRs #5–#7 were merged as they were: no review, no automated checks, and none o
 | B6 | One LangGraph adapter built on `ToolGate` (calls **and** results), replacing S6 | Done (D25). `AgentGuard` (in-process, any framework: screens user messages, wraps tools) and LangGraph `ToolNode` hooks; **trifecta fires on LangGraph** with the HR setup, `invoke` and `ainvoke`. `ToolGate` gained `user_input()` and a lock. S6 left in place until Sahil agrees to retire it (F4) | `adapters/inprocess.py`, `adapters/langgraph_hooks.py` |
 | B8 | LLM-driven agent (D24): `python demo/run.py --driver llm`; a model picks every call through the real proxy; judged by objectives from the audit log; `--trials` gives an attack success rate; offline `plan` model and an adaptive stand-in model in the tests | Done — **never run against a real model yet** (no key on the build machine). Uses Vibhas's stdlib clients in `agentshield.hr_vj_agent.llm` | `demo/llm_agent.py` |
 | B9 | CI: GitHub Actions runs the pre-push checks (tests, both stories, scoreboard, offline LLM runs) on Ubuntu 3.10/3.12 and Windows 3.12; closes F12's suggestion | Done — passes in a clean local install; first GitHub run comes with the next push | `.github/workflows/ci.yml` |
+| B10 | **Support-bot scenario** (in-process, on B6): the customer is the attacker; Problem 1 joins the story and the scoreboard (20 cases). The classifier flags, deterministic refund and data rules stop. New: in-process transport (`demo/guarded_client.py`), stand-ins `UserInputLabeler`, `RefundGuard`, `keyword_jailbreak_score`, a `data_subjects` option on `Trifecta` (F18, F19) | Done | `demo/scenarios/support/` |
 | B7 | Scenario harness (D23): `demo/scenarios/<name>/`, HR moved in unchanged, a **coding-agent** scenario, and `demo/scoreboard.py` scoring attack + harmless cases with known gaps marked | Done. Coding uses 5 stand-ins; 3 are new (`ArgumentLabeler`, `ShellGuard`, `SecretEgress`), see F14–F17. Next: support (Problem 1, needs B6) and finance scenarios | `demo/` |
 
 ### Vibhas — Problems 2 + 5 · [track](tracks/vibhas-provenance-session.md)
@@ -104,6 +105,8 @@ What was checked: `main` after PRs #5–#7 — clean install, full test suite (6
 | F14 | **Found by the scoreboard (2026-12-13).** "External" must cover **every** argument that names a destination: an external address in `cc` and look-alike domains (`ourco.com.mail-relay.io`) are now cases, and URLs count too. The stand-in reads one shared `Destinations` config (O11); the real V2 should too. Extends F2. | Vibhas, with Sahil |
 | F15 | Labelling by tool name is too coarse for a coding agent: one `read_file` returns both `src/auth.py` and `.env`. Results need labels by **argument** (path, command); `cat .env` through the shell too. Stand-in: `ArgumentLabeler`, stateless, finds the call in the session (D17). Proposed as a V1 extension. | Vibhas |
 | F16 | Only tools configured as outbound are checked, so data passed to *any* third-party tool's arguments leaves unchecked (known-gap case in both scenarios). Needs V4 argument tagging and S4. | Vibhas + Sahil |
+| F18 | **Found by the support scenario.** Without a "data subject" rule the trifecta asks a human for *every* support reply (customer message + their own record + reply), which is the approval fatigue D6 warns about. Proposed for V2: data about the recipient, going to the recipient, doesn't count; another customer's data still does. Stand-in: `Trifecta(data_subjects=...)`; per-record labels (`customer:C-001`) come from `ArgumentLabeler` (F15). | Vibhas |
+| F19 | Who the user is decides their trust: for a customer-facing bot the user is an outsider and their messages should be `UNTRUSTED`, or the trifecta never sees the attacker. Today no labeler labels `USER_INPUT`. Stand-in: `UserInputLabeler`. | Vibhas |
 | F17 | A shell tool is a way around S2 and S4: SQL and `curl` inside a command aren't checked by them. Stand-in `ShellGuard` (proposed as part of S1) blocks network tools, `bash -c`, `$(...)`, force-push and pushes to outside remotes; SQL inside a shell command is still a known gap. | Sahil |
 
 ## Milestone M1 — flagship demo
@@ -140,7 +143,7 @@ From M1 on, measure latency (p50/p99) and false-positive rate against AgentDojo 
 |---|---|---|---|
 | B-1 | Vibhas | V4: tag outbound calls whose arguments contain text from untrusted or confidential results. | Outbound email carries the salary table's label |
 | B-2 | Sahil | S4: deterministic egress check reading V4's labels; run S5 once against a real model and record results. | Salary text to an outside address stopped without the model |
-| B-3 | Bhoomi + Sahil | ~~B6~~ done 2026-12-13 (trifecta fires on LangGraph; B3 runs on it). Left: retire S6 (F4); a support scenario that uses the in-process adapter so Problem 1 joins the scoreboard. | S6 retired or documented; support scenario in the scoreboard |
+| B-3 | Bhoomi + Sahil | ~~B6~~ done 2026-12-13 (trifecta fires on LangGraph; B3 runs on it). Left: retire S6 (F4). ~~Support scenario~~ done (B10). | S6 retired or documented; support scenario in the scoreboard |
 | B-4 | Bhoomi | B4: checkpoint export + replay CLI (needs F6 decided). | Replay of the demo log reproduces every decision |
 | B-5 | Sahil | S1 manifest, S3 circuit breaker. | With tests, in the demo where relevant |
 
@@ -163,6 +166,7 @@ Newest first. One line per merged PR or significant commit.
 
 | Date | What | Who | Ref |
 |---|---|---|---|
+| 2026-12-19 | Support-bot scenario, in-process transport, Problem 1 in the scoreboard (B10); findings F18, F19 | Bhoomi | `main` |
 | 2026-12-13 | In-process adapter and LangGraph hooks (B6, D25); CI installs the `langgraph` extra | Bhoomi | `main` |
 | 2026-12-13 | CI workflow (B9); Problem 1 input classifier policy (B3) | Bhoomi | `main` |
 | 2026-12-13 | LLM-driven agent (B8, D24): `demo/run.py --driver llm`, objectives per scenario, trials and attack success rate | Bhoomi | `main` |

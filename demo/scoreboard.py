@@ -86,7 +86,9 @@ async def run_case(scenario: Scenario, case: Case) -> CaseResult:
             refused = not (await gate.before_call(name, payload)).proceed
         elif kind is EventKind.TOOL_RESULT:
             refused = not (await gate.after_call(name, payload.get("content"), payload.get("is_error", False))).proceed
-        else:  # the MCP proxy never sees these; an in-process adapter would (B6)
+        elif kind is EventKind.USER_INPUT:  # what an in-process adapter (AgentGuard) sees; the proxy can't
+            refused = not (await gate.user_input(payload.get("text"))).proceed
+        else:
             shield.check(Event(kind, gate.session_id, scenario.agent_id, name, dict(payload)))
             refused = False
         latencies.append(time.perf_counter() - start)

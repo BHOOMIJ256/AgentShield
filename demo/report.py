@@ -37,8 +37,10 @@ def timeline(path: Path) -> list[str]:
             if verdict == "allow" or event["name"] in hidden_shown:
                 continue
             hidden_shown.add(event["name"])
-        kind = {"tool_description": "listing", "tool_call": "call", "tool_result": "result"}.get(event["kind"], event["kind"])
-        detail = event["payload"] if event["kind"] == "tool_call" else ""
+        kind = {"tool_description": "listing", "tool_call": "call", "tool_result": "result", "user_input": "user"}.get(
+            event["kind"], event["kind"]
+        )
+        detail = event["payload"] if event["kind"] == "tool_call" else event["payload"].get("text", "") if event["kind"] == "user_input" else ""
         line = f"  #{entry.seq:<3} {kind:<10} {event['name']:<16} {_preview(detail, 50) if detail else ''}"
         if event["labels"]:
             tags = ", ".join(f"{l['trust']}/{l['sensitivity']}" for l in event["labels"])
@@ -104,6 +106,12 @@ def story_checks(path: Path, scenario) -> list[Check]:
             where = f"#{o.seq}" if o.seq is not None else "missing"
             checks.append(Check(o.planned.check, o.passed, f"{_describe(o.planned)}: {where}, {o.got}"))
     entries = list(read_entries(path))
+    if scenario.user_check:
+        users = [e for e in entries if "event" in e.body and e.body["event"]["kind"] == "user_input"]
+        got = (users[0].body.get("decision") or {}).get("action", "allow") if users else "no user message in the log"
+        where = f"#{users[0].seq}" if users else "missing"
+        reasons = "; ".join((users[0].body.get("decision") or {}).get("reasons", [])) if users else ""
+        checks.insert(0, Check(scenario.user_check, got == scenario.user_expect, f"user message: {where}, {got}: {reasons}"))
     seen_kinds = {e.body["event"]["kind"] for e in entries if "event" in e.body}
     result = verify(path)
     checks += [
